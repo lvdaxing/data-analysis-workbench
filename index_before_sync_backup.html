@@ -1,0 +1,1966 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数据工作台 · 长期数据分析多维表</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%236d8cff'/%3E%3Ctext x='50' y='72' font-size='64' text-anchor='middle' fill='white'%3E%E2%97%88%3C/text%3E%3C/svg%3E">
+<style>
+/* ============ 科技感设计系统 ============ */
+:root{
+  --bg:#0a0e1a; --bg2:#111827; --panel:#151b2e; --panel2:#1b2338;
+  --line:rgba(255,255,255,.08); --line2:rgba(124,156,255,.25);
+  --txt:#e6ebff; --txt2:#9fb0d9; --txt3:#64749e;
+  --accent:#6d8cff; --accent2:#9b6dff; --accent-soft:rgba(109,140,255,.16);
+  --ok:#3ddc97; --warn:#ffb84d; --err:#ff6b8a;
+  --radius:10px; --radius-s:7px;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  background:radial-gradient(1200px 600px at 15% -10%,rgba(109,140,255,.12),transparent 60%),
+             radial-gradient(1000px 500px at 100% 0%,rgba(155,109,255,.1),transparent 55%),
+             var(--bg);
+  color:var(--txt); font-size:13px; overflow:hidden;
+}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:rgba(124,156,255,.22);border-radius:6px}
+::-webkit-scrollbar-thumb:hover{background:rgba(124,156,255,.4)}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ============ 通用按钮：四态 + 单行 + 质感 ============ */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  white-space:nowrap; /* 文字永不折行 */
+  padding:8px 15px; border-radius:var(--radius-s);
+  border:1px solid var(--line2); background:rgba(255,255,255,.04);
+  color:var(--txt); font-size:12px; font-weight:500; cursor:pointer;
+  transition:all .18s var(--ease); user-select:none; line-height:1.4;
+}
+.btn:hover{background:rgba(124,156,255,.16);border-color:rgba(124,156,255,.5);transform:translateY(-1px);box-shadow:0 5px 16px rgba(109,140,255,.2)}
+.btn:active{transform:translateY(1px) scale(.98);box-shadow:inset 0 2px 6px rgba(0,0,0,.3)}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none;box-shadow:none}
+.btn.primary{
+  background:linear-gradient(135deg,var(--accent) 0%,var(--accent2) 100%);
+  border-color:rgba(255,255,255,.18); color:#fff; font-weight:600;
+  box-shadow:0 4px 16px rgba(109,140,255,.35),inset 0 1px 0 rgba(255,255,255,.25);
+}
+.btn.primary:hover{box-shadow:0 8px 24px rgba(109,140,255,.5),inset 0 1px 0 rgba(255,255,255,.35);transform:translateY(-2px)}
+.btn.primary:active{box-shadow:0 1px 4px rgba(109,140,255,.3),inset 0 2px 6px rgba(0,0,0,.25);transform:translateY(1px) scale(.98)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--txt2)}
+.btn.ghost:hover{background:rgba(255,255,255,.06);color:var(--txt)}
+.btn.danger:hover{background:rgba(255,107,138,.16);border-color:rgba(255,107,138,.5);color:var(--err)}
+.btn.sm{padding:5px 10px;font-size:11px}
+.btn.icon{padding:7px 9px}
+
+/* ============ 布局 ============ */
+.app{display:flex;flex-direction:column;height:100vh}
+.topbar{
+  height:54px;flex-shrink:0;display:flex;align-items:center;gap:14px;
+  padding:0 18px;border-bottom:1px solid var(--line);
+  background:rgba(11,16,30,.7);backdrop-filter:blur(12px);
+}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;white-space:nowrap}
+.brand .logo{
+  width:28px;height:28px;border-radius:8px;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:grid;place-items:center;font-size:15px;
+  box-shadow:0 4px 14px rgba(109,140,255,.4);
+}
+.brand .sub{font-size:10px;color:var(--txt3);font-weight:400;margin-left:2px}
+.scenario-tabs{display:flex;gap:5px;flex:1;overflow-x:auto;padding:0 4px}
+.scenario-tab{
+  display:flex;align-items:center;gap:6px;white-space:nowrap;
+  padding:7px 13px;border-radius:8px;cursor:pointer;font-size:12px;
+  border:1px solid transparent;color:var(--txt2);transition:all .18s var(--ease);
+}
+.scenario-tab:hover{background:rgba(255,255,255,.05);color:var(--txt)}
+.scenario-tab.active{
+  background:var(--accent-soft);border-color:var(--line2);color:var(--txt);font-weight:600;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+}
+.scenario-tab .dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.save-dot{font-size:11px;color:var(--ok);white-space:nowrap;opacity:.85}
+
+.main{display:flex;flex:1;min-height:0}
+.sidebar{
+  width:210px;flex-shrink:0;border-right:1px solid var(--line);
+  background:rgba(13,18,33,.55);display:flex;flex-direction:column;padding:14px 10px;gap:4px;
+}
+.side-title{font-size:10px;letter-spacing:1.5px;color:var(--txt3);font-weight:700;padding:8px 10px 6px;text-transform:uppercase}
+.nav-item{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;
+  cursor:pointer;color:var(--txt2);font-size:13px;transition:all .16s var(--ease);
+}
+.nav-item:hover{background:rgba(255,255,255,.05);color:var(--txt)}
+.nav-item.active{background:var(--accent-soft);color:var(--txt);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
+.nav-item .ic{font-size:15px;width:18px;text-align:center}
+.nav-item .badge{margin-left:auto;font-size:10px;background:rgba(124,156,255,.2);padding:1px 7px;border-radius:10px;color:var(--txt2)}
+.side-sep{height:1px;background:var(--line);margin:8px 10px}
+.side-foot{margin-top:auto;font-size:10px;color:var(--txt3);padding:10px;line-height:1.6}
+
+.workspace{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.ws-head{
+  padding:16px 22px 12px;border-bottom:1px solid var(--line);flex-shrink:0;
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+}
+.ws-title{font-size:19px;font-weight:700;display:flex;align-items:center;gap:9px}
+.ws-title .emoji{font-size:22px}
+.ws-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.ws-body{flex:1;overflow:auto;padding:20px 22px 40px}
+
+/* ============ 卡片 ============ */
+.card{
+  background:linear-gradient(145deg,rgba(27,35,56,.75),rgba(21,27,46,.75));
+  border:1px solid var(--line);border-radius:var(--radius);padding:18px;
+  box-shadow:0 4px 20px rgba(0,0,0,.15);
+}
+.card h3{font-size:14px;margin-bottom:4px;display:flex;align-items:center;gap:8px}
+.card .desc{font-size:11px;color:var(--txt3);margin-bottom:14px}
+.grid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.stat-card{
+  background:linear-gradient(145deg,rgba(109,140,255,.12),rgba(155,109,255,.06));
+  border:1px solid var(--line2);border-radius:var(--radius);padding:16px 18px;
+  cursor:pointer;transition:all .2s var(--ease);position:relative;overflow:hidden;
+}
+.stat-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(109,140,255,.2);border-color:rgba(124,156,255,.5)}
+.stat-card .t{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+.stat-card .m{font-size:11px;color:var(--txt3);margin-top:8px}
+.stat-card .big{font-size:26px;font-weight:700;margin-top:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* ============ 表格 ============ */
+.tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--radius);background:rgba(13,18,33,.5)}
+table.tbl{border-collapse:collapse;width:100%;font-size:12px}
+table.tbl th,table.tbl td{padding:9px 13px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+table.tbl th{
+  background:rgba(109,140,255,.08);color:var(--txt2);font-weight:600;font-size:11px;
+  position:sticky;top:0;z-index:2;backdrop-filter:blur(8px);
+}
+table.tbl th .ftype{font-size:9px;color:var(--txt3);font-weight:400;margin-left:4px}
+table.tbl td{color:var(--txt)}
+table.tbl tr:hover td{background:rgba(124,156,255,.05)}
+table.tbl tr:last-child td{border-bottom:none}
+.calc-cell{color:var(--accent);font-weight:600}
+.tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;background:var(--accent-soft);color:var(--accent);margin:1px}
+
+/* ============ 页面子标签 ============ */
+.page-tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:0;margin-bottom:16px;flex-wrap:wrap;align-items:center}
+.page-tab{
+  padding:9px 15px;border-radius:8px 8px 0 0;cursor:pointer;font-size:12px;color:var(--txt2);
+  border:1px solid transparent;border-bottom:none;transition:all .16s var(--ease);white-space:nowrap;
+}
+.page-tab:hover{color:var(--txt);background:rgba(255,255,255,.04)}
+.page-tab.active{background:var(--panel2);border-color:var(--line);color:var(--txt);font-weight:600}
+
+/* ============ 节点编辑器 ============ */
+.node-canvas{
+  position:relative;height:560px;border:1px solid var(--line);border-radius:var(--radius);
+  background:radial-gradient(circle at 1px 1px,rgba(124,156,255,.15) 1px,transparent 0) 0 0/22px 22px,
+             rgba(10,14,26,.6);
+  overflow:hidden;
+}
+.node-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+.node{
+  position:absolute;z-index:2;width:170px;border-radius:10px;
+  background:linear-gradient(145deg,rgba(30,39,64,.97),rgba(22,29,50,.97));
+  border:1px solid var(--line2);box-shadow:0 8px 24px rgba(0,0,0,.4);
+  cursor:grab;user-select:none;transition:box-shadow .2s var(--ease),border-color .2s;
+}
+.node:active{cursor:grabbing}
+.node.selected{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft),0 8px 24px rgba(0,0,0,.4)}
+.node-head{
+  padding:9px 12px;border-radius:10px 10px 0 0;font-size:12px;font-weight:600;
+  display:flex;align-items:center;gap:7px;border-bottom:1px solid var(--line);
+}
+.node-head .xh{margin-left:auto;cursor:pointer;color:var(--txt3);font-size:14px;line-height:1}
+.node-head .xh:hover{color:var(--err)}
+.node-body{padding:9px 12px;font-size:11px;color:var(--txt2)}
+.node-body select,.node-body input{
+  width:100%;margin-top:6px;padding:6px 8px;border-radius:6px;font-size:11px;
+  background:rgba(10,14,26,.8);border:1px solid var(--line);color:var(--txt);outline:none;
+}
+.node-body select:focus,.node-body input:focus{border-color:var(--accent)}
+.port{
+  position:absolute;width:13px;height:13px;border-radius:50%;
+  background:var(--accent);border:2px solid var(--bg);cursor:crosshair;z-index:3;
+  transition:transform .15s var(--ease);
+}
+.port:hover{transform:scale(1.35)}
+.port.in{left:-7px}
+.port.out{right:-7px}
+.port.top-in{top:18px}.port.bot-in{top:auto;bottom:16px}
+.node-inputs-label{font-size:9px;color:var(--txt3);margin-top:4px}
+.node-val{font-size:11px;color:var(--ok);font-family:monospace;margin-top:6px;word-break:break-all;max-height:42px;overflow:hidden}
+
+/* ============ 模态框 ============ */
+.modal-mask{position:fixed;inset:0;background:rgba(4,7,15,.72);backdrop-filter:blur(6px);z-index:100;display:none;align-items:center;justify-content:center}
+.modal-mask.show{display:flex;animation:fadeIn .2s var(--ease)}
+.modal{
+  width:min(560px,92vw);max-height:88vh;display:flex;flex-direction:column;
+  background:linear-gradient(145deg,rgba(27,35,56,.98),rgba(18,24,42,.98));
+  border:1px solid var(--line2);border-radius:14px;
+  box-shadow:0 24px 70px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.06);
+  overflow:hidden;
+}
+.modal-head{padding:18px 22px;border-bottom:1px solid var(--line);font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px}
+.modal-head .x{margin-left:auto;cursor:pointer;color:var(--txt3);font-size:20px;line-height:1}
+.modal-head .x:hover{color:var(--err)}
+.modal-body{padding:22px;overflow:auto;flex:1}
+.modal-foot{padding:14px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:9px;flex-shrink:0;background:rgba(10,14,26,.4)}
+.field{margin-bottom:15px}
+.field label{display:block;font-size:11px;color:var(--txt2);margin-bottom:6px;font-weight:600}
+.field input,.field select,.field textarea{
+  width:100%;padding:9px 11px;border-radius:8px;background:rgba(10,14,26,.8);
+  border:1px solid var(--line);color:var(--txt);font-size:13px;outline:none;font-family:inherit;
+}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.hint{font-size:11px;color:var(--txt3);margin-top:5px;line-height:1.5}
+
+/* ============ 提示 ============ */
+.toast{
+  position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(20px);
+  background:linear-gradient(135deg,#1e2a4a,#2a1e4a);border:1px solid rgba(124,156,255,.4);
+  color:#dfe8ff;padding:12px 22px;border-radius:10px;font-size:13px;opacity:0;
+  transition:all .3s var(--ease);pointer-events:none;z-index:200;box-shadow:0 10px 40px rgba(0,0,0,.5);
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.empty{text-align:center;padding:50px 20px;color:var(--txt3)}
+.empty .icon{font-size:44px;margin-bottom:14px;opacity:.5}
+.empty h3{color:var(--txt2);font-size:15px;margin-bottom:8px}
+.empty p{font-size:12px;line-height:1.7}
+.row-actions{display:flex;gap:5px}
+.mini-ic{cursor:pointer;color:var(--txt3);padding:3px 6px;border-radius:5px;font-size:12px}
+.mini-ic:hover{background:rgba(255,255,255,.08);color:var(--txt)}
+.mini-ic.del:hover{color:var(--err);background:rgba(255,107,138,.12)}
+
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes slideUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.card{animation:slideUp .3s var(--ease)}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand"><span class="logo">◈</span><span>数据工作台<span class="sub">v1.0</span></span></div>
+    <div class="scenario-tabs" id="scenarioTabs"></div>
+    <span class="save-dot" id="saveDot">● 已就绪</span>
+    <button class="btn sm ghost" onclick="App.openImport()" title="导入数据">⬆ 导入</button>
+    <button class="btn sm ghost" onclick="App.exportJSON()" title="导出备份">⬇ 备份</button>
+    <button class="btn sm ghost" onclick="App.importJSON()" title="恢复备份">⟲ 恢复</button>
+  </div>
+  <div class="main">
+    <div class="sidebar" id="sidebar"></div>
+    <div class="workspace">
+      <div class="ws-head" id="wsHead"></div>
+      <div class="ws-body" id="wsBody"></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="modalMask">
+  <div class="modal" id="modal">
+    <div class="modal-head" id="modalHead"></div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileInput" style="display:none">
+
+<script>
+/* ==================================================================
+   数据工作台 v1.0 —— 长期数据分析多维表
+   架构：数据池 → 分析场景(大页) → 子页 → 节点计算 → 结果回表
+   ================================================================== */
+
+/* ---------- 工具 ---------- */
+const uid=(p='x')=>p+'_'+Math.random().toString(36).slice(2,9);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const byId=(arr,id)=>(arr||[]).find(x=>x.id===id);
+const num=v=>{const n=parseFloat(v);return isNaN(n)?0:n};
+
+/* ---------- 音效（Web Audio 合成，克制） ---------- */
+let _audioCtx=null, soundOn=true;
+function beep(type){
+  if(!soundOn) return;
+  try{
+    _audioCtx=_audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    const ctx=_audioCtx, o=ctx.createOscillator(), g=ctx.createGain();
+    const cfg={click:[880,320,.05,.07],ok:[660,990,.1,.09],err:[300,180,.14,.1],del:[400,120,.12,.09]}[type]||[880,320,.05,.07];
+    o.type='sine';
+    o.frequency.setValueAtTime(cfg[0],ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(cfg[1],ctx.currentTime+cfg[2]);
+    g.gain.setValueAtTime(cfg[3],ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+cfg[2]+.02);
+    o.connect(g);g.connect(ctx.destination);
+    o.start();o.stop(ctx.currentTime+cfg[2]+.03);
+  }catch(e){}
+}
+document.addEventListener('click',e=>{ if(e.target.closest('.btn')) beep('click'); },true);
+
+/* ---------- 提示 ---------- */
+let _toastTimer=null;
+function toast(msg,type){
+  const el=document.getElementById('toast');
+  el.textContent=msg; el.classList.add('show');
+  if(type==='err') beep('err'); else beep('ok');
+  clearTimeout(_toastTimer);
+  _toastTimer=setTimeout(()=>el.classList.remove('show'),1900);
+}
+
+/* ---------- 示例数据 ---------- */
+function seedDB(){
+  // 数据池表：城市价格表 + 数量表
+  const priceTable={
+    id:uid('t'),name:'各城市价格表',emoji:'💰',
+    fields:[{id:'f_city',name:'城市',type:'text'},{id:'f_price',name:'价格',type:'number'}],
+    records:[
+      {id:uid('r'),cells:{f_city:'北京',f_price:5}},
+      {id:uid('r'),cells:{f_city:'上海',f_price:6}},
+      {id:uid('r'),cells:{f_city:'广州',f_price:4}},
+      {id:uid('r'),cells:{f_city:'深圳',f_price:7}}
+    ]
+  };
+  const qtyTable={
+    id:uid('t'),name:'各城市数量表',emoji:'📦',
+    fields:[{id:'f_city',name:'城市',type:'text'},{id:'f_qty',name:'数量',type:'number'}],
+    records:[
+      {id:uid('r'),cells:{f_city:'北京',f_qty:100}},
+      {id:uid('r'),cells:{f_city:'上海',f_qty:200}},
+      {id:uid('r'),cells:{f_city:'广州',f_qty:300}},
+      {id:uid('r'),cells:{f_city:'深圳',f_qty:150}}
+    ]
+  };
+  // 分析场景：成本分析
+  const page={
+    id:uid('pg'),name:'成本汇总',sourceTableId:priceTable.id,
+    nodes:[],links:[],calcFields:[],
+    extraFields:[],extraCells:{},extraRows:0
+  };
+  const scenario={
+    id:uid('sc'),name:'成本分析',emoji:'📊',color:'#6d8cff',
+    params:[{id:uid('p'),name:'折扣率',value:0.9,desc:'全场统一折扣'}],
+    pages:[page]
+  };
+  return {
+    meta:{version:1,name:'我的数据工作台',createdAt:Date.now()},
+    pool:[priceTable,qtyTable],
+    scenarios:[scenario],
+    ui:{view:'scenario',scenarioId:scenario.id,pageId:page.id}
+  };
+}
+
+/* ---------- 存储 ---------- */
+const LS_KEY='data_workbench_v1';
+let DB=null;
+function persist(){
+  document.getElementById('saveDot').textContent='● 保存中…';
+  clearTimeout(_saveTimer);
+  _saveTimer=setTimeout(()=>{
+    try{localStorage.setItem(LS_KEY,JSON.stringify(DB));document.getElementById('saveDot').textContent='● 已保存 ✓';}
+    catch(e){document.getElementById('saveDot').textContent='● 保存失败';toast('保存失败：存储空间不足','err');}
+  },200);
+}
+let _saveTimer=null;
+const _undo=[],_redo=[];
+let _histLock=false;
+function snapshot(){ if(_histLock)return; _undo.push(JSON.stringify(DB)); if(_undo.length>60)_undo.shift(); _redo.length=0; }
+function undo(){
+  if(!_undo.length)return toast('没有可撤销的操作');
+  _redo.push(JSON.stringify(DB)); DB=JSON.parse(_undo.pop());
+  _histLock=true;persist();renderAll();_histLock=false;toast('已撤销');
+}
+function redo(){
+  if(!_redo.length)return toast('没有可重做的操作');
+  _undo.push(JSON.stringify(DB)); DB=JSON.parse(_redo.pop());
+  _histLock=true;persist();renderAll();_histLock=false;toast('已重做');
+}
+function loadDB(){
+  try{const s=localStorage.getItem(LS_KEY);if(s){const d=JSON.parse(s);if(d&&d.pool&&d.scenarios)return d;}}catch(e){}
+  return seedDB();
+}
+
+/* ---------- 当前上下文 ---------- */
+function curScenario(){return byId(DB.scenarios,DB.ui.scenarioId)||DB.scenarios[0];}
+function curPage(){const s=curScenario();return s?(byId(s.pages,DB.ui.pageId)||s.pages[0]):null;}
+function curTable(){return byId(DB.pool,DB.ui.view==='pool'?DB.ui.tableId:null);}
+
+/* ---------- 子页单元格：统一读（源表基线 + 覆盖层 + 自定义列） ---------- */
+function pageSource(p){return byId(DB.pool,p&&p.sourceTableId);}
+function pageRowCount(p){const s=pageSource(p);return (s?s.records.length:0)+(p.extraRows||0);}
+function pageCellValue(p,fid,i){
+  if(p.extraCells&&p.extraCells[fid]&&p.extraCells[fid][i]!==undefined)return p.extraCells[fid][i];
+  const s=pageSource(p);
+  if(s&&s.records[i]&&s.records[i].cells[fid]!==undefined)return s.records[i].cells[fid];
+  return '';
+}
+
+/* ==================================================================
+   计算引擎：节点图求值（支持标量/数组广播）
+   ================================================================== */
+// 节点输出：标量 number 或 数组 number[]
+// 节点类型：column / param / const / op
+function evalNode(node,page,scenario,memo){
+  if(memo[node.id]!==undefined) return memo[node.id];
+  let out=0;
+  if(node.type==='column'){
+    if(node.tableId==='@'){
+      // 本子页的列（源字段或自定义列），逐行取值
+      const n=pageRowCount(page);out=[];
+      for(let i=0;i<n;i++) out.push(num(pageCellValue(page,node.fieldId,i)));
+    }else{
+      const t=byId(DB.pool,node.tableId);
+      if(t) out=t.records.map(r=>num(r.cells[node.fieldId]));
+    }
+  }else if(node.type==='param'){
+    const p=byId(scenario.params,node.paramId);
+    out=p?num(p.value):0;
+  }else if(node.type==='const'){
+    out=num(node.value);
+  }else if(node.type==='op'){
+    const ins=(page.links||[]).filter(l=>l.to===node.id).sort((a,b)=>a.port-b.port);
+    const vals=ins.map(l=>{const src=byId(page.nodes,l.from);return src?evalNode(src,page,scenario,memo):0;});
+    const op=node.op;
+    if(op==='sum'){ out=Array.isArray(vals[0])?vals[0].reduce((a,b)=>a+b,0):num(vals[0]); }
+    else if(op==='avg'){ const a=Array.isArray(vals[0])?vals[0]:[num(vals[0])]; out=a.length?a.reduce((x,y)=>x+y,0)/a.length:0; }
+    else{
+      const a=vals[0],b=vals[1];
+      out=broadcast(a,b,op);
+    }
+  }
+  memo[node.id]=out;
+  return out;
+}
+// 广播：数×表、表×数、表×表、数×数
+function broadcast(a,b,op){
+  const f=(x,y)=>op==='add'?x+y:op==='sub'?x-y:op==='mul'?x*y:op==='div'?(y===0?0:x/y):0;
+  const A=Array.isArray(a),B=Array.isArray(b);
+  if(!A&&!B) return f(num(a),num(b));
+  if(!A&&B) return b.map(y=>f(num(a),num(y)));
+  if(A&&!B) return a.map(x=>f(num(x),num(b)));
+  // 数组×数组：按位置，长度取较小
+  const n=Math.min(a.length,b.length), r=[];
+  for(let i=0;i<n;i++) r.push(f(num(a[i]),num(b[i])));
+  return r;
+}
+function runNodes(page,scenario){
+  const memo={};
+  page.calcFields.forEach(cf=>{
+    const n=byId(page.nodes,cf.nodeId);
+    if(n) cf.result=evalNode(n,page,scenario,{});
+  });
+  // 顺便算所有节点用于显示
+  page.nodes.forEach(n=>{ try{ n._val=evalNode(n,page,scenario,{}); }catch(e){ n._val='ERR'; } });
+}
+
+/* ==================================================================
+   渲染
+   ================================================================== */
+function renderAll(){ renderTabs(); renderSidebar(); renderWS(); }
+function renderTabs(){
+  const el=document.getElementById('scenarioTabs');
+  el.innerHTML=DB.scenarios.map(s=>
+    `<div class="scenario-tab ${s.id===DB.ui.scenarioId?'active':''}" onclick="App.switchScenario('${s.id}')">
+      <span class="dot" style="background:${s.color}"></span>${esc(s.name)}
+    </div>`).join('')+
+    `<div class="scenario-tab" onclick="App.newScenario()" title="新建分析场景">＋ 新建场景</div>`;
+}
+function renderSidebar(){
+  const v=DB.ui.view,s=curScenario();
+  let html=`<div class="side-title">工作台</div>
+    <div class="nav-item ${v==='pool'?'active':''}" onclick="App.goPool()"><span class="ic">🗄️</span>数据池<span class="badge">${DB.pool.length}</span></div>
+    <div class="nav-item ${v==='params'?'active':''}" onclick="App.goParams()"><span class="ic">⚙️</span>参数中心<span class="badge">${s?s.params.length:0}</span></div>
+    <div class="side-sep"></div>
+    <div class="side-title">当前场景 · ${esc(s?s.name:'')}</div>`;
+  if(s){
+    html+=s.pages.map(p=>
+      `<div class="nav-item ${v==='scenario'&&p.id===DB.ui.pageId?'active':''}" onclick="App.switchPage('${p.id}')">
+        <span class="ic">📄</span>${esc(p.name)}
+      </div>`).join('');
+    html+=`<div class="nav-item" onclick="App.newPage()"><span class="ic">＋</span>新建子页</div>`;
+  }
+  html+=`<div class="side-sep"></div>
+    <div class="nav-item" onclick="App.undo()"><span class="ic">↶</span>撤销</div>
+    <div class="nav-item" onclick="App.redo()"><span class="ic">↷</span>重做</div>
+    <div class="nav-item" onclick="App.toggleSound()"><span class="ic">🔊</span>${soundOn?'音效：开':'音效：关'}</div>
+    <div class="side-foot">数据存于本机 · 可随时导出备份<br>所有引用用 ID，改名不会错乱</div>`;
+  document.getElementById('sidebar').innerHTML=html;
+}
+function renderWS(){
+  const v=DB.ui.view;
+  if(v==='pool') renderPool();
+  else if(v==='params') renderParams();
+  else renderScenario();
+}
+
+/* ---------- 数据池 ---------- */
+function renderPool(){
+  document.getElementById('wsHead').innerHTML=`
+    <div class="ws-title"><span class="emoji">🗄️</span>数据池</div>
+    <div class="ws-actions">
+      <button class="btn primary sm" onclick="App.openImport()">＋ 导入表格</button>
+    </div>`;
+  const el=document.getElementById('wsBody');
+  if(!DB.pool.length){
+    el.innerHTML=`<div class="card"><div class="empty"><div class="icon">🗄️</div><h3>数据池是空的</h3>
+      <p>导入 CSV 或 Excel 文件，数据只存一次，多个分析场景共用。<br>点击右上角"导入表格"开始。</p>
+      <button class="btn primary" style="margin-top:16px" onclick="App.openImport()">导入第一个表格</button></div></div>`;
+    return;
+  }
+  el.innerHTML=`<div class="grid-cards">`+DB.pool.map(t=>`
+    <div class="stat-card" onclick="App.viewTable('${t.id}')">
+      <div class="t"><span>${t.emoji||'📋'}</span>${esc(t.name)}</div>
+      <div class="m">${t.fields.length} 个字段 · ${t.records.length} 行</div>
+      <div class="big">${t.records.length} <span style="font-size:12px;color:var(--txt3)">行</span></div>
+    </div>`).join('')+`</div>`+
+    (DB.ui.tableId?renderTableView(byId(DB.pool,DB.ui.tableId)):'');
+}
+function renderTableView(t){
+  if(!t)return '';
+  return `<div class="card" style="margin-top:18px">
+    <h3>${t.emoji||'📋'} ${esc(t.name)} <span style="font-size:11px;color:var(--txt3);font-weight:400">预览 · 前 8 行</span></h3>
+    <div class="tbl-wrap" style="margin-top:12px"><table class="tbl"><thead><tr>
+      ${t.fields.map(f=>`<th>${esc(f.name)}<span class="ftype">${f.type==='number'?'数字':'文本'}</span></th>`).join('')}
+    </tr></thead><tbody>
+      ${t.records.slice(0,8).map(r=>`<tr>${t.fields.map(f=>`<td>${esc(r.cells[f.id])}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>
+  </div>`;
+}
+
+/* ---------- 参数中心 ---------- */
+function renderParams(){
+  const s=curScenario();
+  document.getElementById('wsHead').innerHTML=`
+    <div class="ws-title"><span class="emoji">⚙️</span>参数中心</div>
+    <div class="ws-actions"><button class="btn primary sm" onclick="App.editParam()">＋ 新建参数</button></div>`;
+  const el=document.getElementById('wsBody');
+  el.innerHTML=`<div class="card">
+    <h3>全局参数 · ${esc(s?s.name:'')}</h3>
+    <div class="desc">参数是"全局开关"——节点引用参数后，在这里改一处，所有用到它的计算自动跟着变。</div>
+    ${s&&s.params.length?`<div class="tbl-wrap"><table class="tbl"><thead><tr><th>参数名</th><th>值</th><th>说明</th><th style="width:90px">操作</th></tr></thead><tbody>
+      ${s.params.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td><span class="calc-cell">${esc(p.value)}</span></td><td>${esc(p.desc||'-')}</td>
+        <td><div class="row-actions"><span class="mini-ic" onclick="App.editParam('${p.id}')" title="编辑">✎</span><span class="mini-ic del" onclick="App.delParam('${p.id}')" title="删除">✕</span></div></td></tr>`).join('')}
+    </tbody></table></div>`:`<div class="empty" style="padding:30px"><div class="icon">⚙️</div><p>还没有参数。新建一个，比如"折扣率 0.9"。</p></div>`}
+  </div>`;
+}
+
+/* ---------- 分析场景 ---------- */
+function renderScenario(){
+  const s=curScenario(),p=curPage();
+  if(!s||!p){
+    document.getElementById('wsHead').innerHTML=`<div class="ws-title">分析场景</div>`;
+    document.getElementById('wsBody').innerHTML=`<div class="card"><div class="empty"><div class="icon">📊</div><h3>还没有分析场景</h3><p>新建一个场景来做分析。</p><button class="btn primary" style="margin-top:16px" onclick="App.newScenario()">新建场景</button></div></div>`;
+    return;
+  }
+  document.getElementById('wsHead').innerHTML=`
+    <div class="ws-title"><span class="emoji">${s.emoji||'📊'}</span>${esc(s.name)}</div>
+    <div class="ws-actions">
+      <button class="btn sm" onclick="App.toggleMode()" id="modeBtn">${p._mode==='node'?'📄 看表格':'🧩 搭节点'}</button>
+      <button class="btn sm" onclick="App.editPage('${p.id}')">✎ 重命名</button>
+    </div>`;
+  const mode=p._mode||'table';
+  let html=`<div class="page-tabs">
+    ${s.pages.map(pg=>`<div class="page-tab ${pg.id===p.id?'active':''}" onclick="App.switchPage('${pg.id}')">${esc(pg.name)}</div>`).join('')}
+    <div class="page-tab" onclick="App.newPage()">＋ 子页</div>
+  </div>`;
+  html+= mode==='node'?renderNodeEditor(p,s):renderDataTable(p,s);
+  document.getElementById('wsBody').innerHTML=html;
+  if(mode==='node') drawLinks(p);
+}
+
+/* ---------- 子页表格 ---------- */
+function renderDataTable(p,s){
+  const src=pageSource(p);
+  const calcCols=(p.calcFields||[]).filter(c=>!c.hidden);
+  const extraFields=(p.extraFields||[]).filter(f=>!f.hidden);
+  const rowCount=pageRowCount(p);
+  const head=`<div class="ws-actions" style="margin-bottom:12px;flex-wrap:wrap">
+      <button class="btn sm" onclick="App.bindSource()">📋 数据源</button>
+      <button class="btn sm" onclick="App.addColumn()">＋ 新增列</button>
+      <button class="btn sm" onclick="App.addRow()">＋ 新增行</button>
+      <button class="btn sm primary" onclick="App.runCalc()">▶ 运行计算</button>
+      <button class="btn sm" onclick="App.toggleMode()">🧩 搭节点</button>
+    </div>`;
+  if(!src&&!extraFields.length&&!calcCols.length) return `<div class="card">${head}<div class="empty"><div class="icon">📄</div><h3>还没有数据</h3><p>绑定数据池的一张表，或手动新增列开始录入。</p></div></div>`;
+  const hidden=p.hiddenFields||[];
+  const srcFields=src?src.fields.filter(f=>!f.hidden&&!hidden.includes(f.id)).map(f=>{const o=(p.fieldOverrides||{})[f.id];return o?{...f,name:o.name,type:o.type}:f;}):[];
+  return `<div class="card">
+    <h3>📄 ${esc(p.name)} <span style="font-size:11px;color:var(--txt3);font-weight:400">${src?'数据源：'+esc(src.name):'手动录入'}</span></h3>
+    <div class="desc" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px">
+      <span>点单元格即可编辑。列头 ▾ 可重命名/隐藏/删除。蓝色列是节点计算结果。</span>
+    </div>
+    ${head}
+    ${rowCount?`<div class="tbl-wrap"><table class="tbl"><thead><tr>
+      ${srcFields.map(f=>`<th>${colMenu(f,'src')}</th>`).join('')}
+      ${extraFields.map(f=>`<th>${colMenu(f,'extra')}</th>`).join('')}
+      ${calcCols.map(c=>`<th><span class="calc-tag">${esc(c.name)}</span><span class="col-menu" onclick="App.colMenu('calc','${c.id}')">▾</span><span class="ftype">计算</span></th>`).join('')}
+      <th style="width:40px"></th>
+    </tr></thead><tbody>
+      ${Array.from({length:rowCount},(_,i)=>`<tr>
+        ${srcFields.map(f=>`<td onclick="App.editCell('${f.id}',${i})" title="点击编辑">${esc(pageCellValue(p,f.id,i))}</td>`).join('')}
+        ${extraFields.map(f=>`<td onclick="App.editCell('${f.id}',${i})" title="点击编辑">${esc(pageCellValue(p,f.id,i))}</td>`).join('')}
+        ${calcCols.map(c=>{const v=c.result;const arr=Array.isArray(v)?v:[];const cell=arr[i]!==undefined?arr[i]:(!Array.isArray(v)&&i===0?v:'');return `<td class="calc-cell">${cell!==''?(Math.round(num(cell)*100)/100):''}</td>`;}).join('')}
+        <td><span class="mini-ic del" onclick="App.delRow(${i})" title="删除此行">✕</span></td>
+      </tr>`).join('')}
+    </tbody></table></div>`:`<div class="empty" style="padding:24px"><p>还没有行，点"＋ 新增行"开始。</p></div>`}
+    <div class="hint" style="margin-top:10px">
+      共 ${rowCount} 行 · ${srcFields.length} 个源字段 · ${extraFields.length} 个自定义列 · ${calcCols.length} 个计算列
+      ${(p.hiddenCount||0)?` · <a href="javascript:void(0)" onclick="App.showHidden()">显示 ${p.hiddenCount} 个已隐藏列</a>`:''}
+    </div>
+  </div>`;
+}
+function colMenu(f,kind){
+  return `<span onclick="App.editField('${f.id}','${kind}')" title="点击编辑字段">${esc(f.name)}</span><span class="col-menu" onclick="App.colMenu('${kind}','${f.id}')">▾</span><span class="ftype">${f.type==='number'?'数字':'文本'}</span>`;
+}
+
+/* ---------- 节点编辑器 ---------- */
+function renderNodeEditor(p,s){
+  const nodeColor={column:'#6d8cff',param:'#3ddc97',const:'#ffb84d',op:'#9b6dff'};
+  const nodeName={column:'📊 列',param:'⚙️ 参数',const:'🔢 数值',op:'➗ 运算'};
+  let nodesHtml=(p.nodes||[]).map(n=>{
+    const c=nodeColor[n.type];
+    let body='';
+    if(n.type==='column'){
+      const opts=DB.pool.map(t=>`<optgroup label="${esc(t.name)}">${t.fields.map(f=>`<option value="${t.id}|${f.id}" ${t.id===n.tableId&&f.id===n.fieldId?'selected':''}>${esc(f.name)}</option>`).join('')}</optgroup>`).join('');
+      // 本子页的列（源字段 + 自定义列），用 @ 前缀
+      const src=pageSource(p);
+      const local=[];
+      if(src)src.fields.forEach(f=>local.push(`<option value="@|${f.id}" ${n.tableId==='@'&&n.fieldId===f.id?'selected':''}>${esc((p.fieldOverrides||{})[f.id]?.name||f.name)}（本页）</option>`));
+      (p.extraFields||[]).forEach(f=>local.push(`<option value="@|${f.id}" ${n.tableId==='@'&&n.fieldId===f.id?'selected':''}>${esc(f.name)}（本页）</option>`));
+      body=`<select onchange="App.nodeColumn(this.value,'${n.id}')"><option value="">选择列…</option>${local.length?`<optgroup label="本子页">${local.join('')}</optgroup>`:''}${opts}</select>`;
+    }else if(n.type==='param'){
+      body=`<select onchange="App.nodeParam(this.value,'${n.id}')"><option value="">选择参数…</option>${s.params.map(x=>`<option value="${x.id}" ${x.id===n.paramId?'selected':''}>${esc(x.name)} = ${esc(x.value)}</option>`).join('')}</select>`;
+    }else if(n.type==='const'){
+      body=`<input type="number" step="any" value="${esc(n.value)}" onchange="App.nodeConst(this.value,'${n.id}')" placeholder="数值">`;
+    }else if(n.type==='op'){
+      const ops=[['add','＋ 加'],['sub','－ 减'],['mul','× 乘'],['div','÷ 除'],['sum','Σ 求和'],['avg','∅ 平均']];
+      body=`<select onchange="App.nodeOp(this.value,'${n.id}')">${ops.map(o=>`<option value="${o[0]}" ${o[0]===n.op?'selected':''}>${o[1]}</option>`).join('')}</select>
+        <div class="node-inputs-label">左侧两个端口接输入 ${['sum','avg'].includes(n.op)?'(1个)':'(2个)'}</div>`;
+    }
+    const hasIn=(n.type==='op');
+    const val=n._val!==undefined?(Array.isArray(n._val)?'['+n._val.slice(0,4).map(x=>Math.round(x*100)/100).join(', ')+(n._val.length>4?'…':'')+']':(typeof n._val==='number'?Math.round(n._val*100)/100:n._val)):'—';
+    return `<div class="node ${n._sel?'selected':''}" id="node_${n.id}" style="left:${n.x}px;top:${n.y}px" onmousedown="App.nodeDragStart(event,'${n.id}')">
+      <div class="node-head" style="background:${c}22;color:${c}">${nodeName[n.type]}<span class="xh" onclick="event.stopPropagation();App.delNode('${n.id}')" title="删除">×</span></div>
+      <div class="node-body">${body}<div class="node-val">= ${val}</div></div>
+      ${hasIn?`<div class="port in top-in" data-node="${n.id}" data-port="0" title="输入1"></div><div class="port in" style="bottom:16px;top:auto" data-node="${n.id}" data-port="1" title="输入2"></div>`:''}
+      <div class="port out" data-node="${n.id}" data-port="out" title="输出"></div>
+    </div>`;
+  }).join('');
+
+  return `<div class="card" style="padding:14px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+      <span style="font-size:12px;color:var(--txt2);font-weight:600">添加节点：</span>
+      <button class="btn sm" onclick="App.addNode('column')">📊 列</button>
+      <button class="btn sm" onclick="App.addNode('param')">⚙️ 参数</button>
+      <button class="btn sm" onclick="App.addNode('const')">🔢 数值</button>
+      <button class="btn sm" onclick="App.addNode('op')">➗ 运算</button>
+      <span style="flex:1"></span>
+      <button class="btn primary sm" onclick="App.runCalc()">▶ 运行计算</button>
+      <button class="btn sm" onclick="App.toggleMode()">📄 看结果表</button>
+      <button class="btn sm" onclick="App.clearNodes()">清空</button>
+    </div>
+    <div class="hint" style="margin-bottom:10px">从节点右侧圆点拖到另一个节点左侧圆点连线。列/参数是数据源，运算节点做加减乘除。<b style="color:var(--ok)">点"运行计算"会自动把每个运算节点的结果变成表格里的列，并切回表格给你看。</b></div>
+    <div class="node-canvas" id="nodeCanvas">
+      <svg class="node-svg" id="nodeSvg"></svg>
+      ${nodesHtml}
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span style="font-size:12px;color:var(--txt2)">输出列：</span>
+      ${(p.calcFields||[]).map(c=>`<span class="tag">${esc(c.name)} ← 节点 ${c.nodeId.slice(-4)} <span style="cursor:pointer" onclick="App.removeCalc('${c.id}')">✕</span></span>`).join('')||'<span style="font-size:11px;color:var(--txt3)">暂无，选中一个节点后点"设为输出列"</span>'}
+      <button class="btn sm" onclick="App.setOutput()" ${!(p.nodes||[]).some(n=>n._sel)?'disabled':''}>设为输出列</button>
+    </div>
+  </div>`;
+}
+function drawLinks(p){
+  const svg=document.getElementById('nodeSvg');if(!svg)return;
+  const canvas=document.getElementById('nodeCanvas');if(!canvas)return;
+  let s='';
+  (p.links||[]).forEach(l=>{
+    const from=document.querySelector(`.port.out[data-node="${l.from}"]`);
+    const to=document.querySelector(`.port.in[data-node="${l.to}"][data-port="${l.port}"]`);
+    if(!from||!to)return;
+    const r1=from.getBoundingClientRect(),r2=to.getBoundingClientRect(),rc=canvas.getBoundingClientRect();
+    const x1=r1.left+r1.width/2-rc.left,y1=r1.top+r1.height/2-rc.top;
+    const x2=r2.left+r2.width/2-rc.left,y2=r2.top+r2.height/2-rc.top;
+    const mx=(x1+x2)/2;
+    s+=`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="rgba(124,156,255,.7)" stroke-width="2.5"/>`;
+    s+=`<circle cx="${x2}" cy="${y2}" r="3.5" fill="#6d8cff"/>`;
+  });
+  svg.innerHTML=s;
+}
+
+/* ==================================================================
+   模态框
+   ================================================================== */
+function openModal(title,body,foot){
+  document.getElementById('modalHead').innerHTML=`${title}<span class="x" onclick="App.closeModal()">×</span>`;
+  document.getElementById('modalBody').innerHTML=body;
+  document.getElementById('modalFoot').innerHTML=foot;
+  document.getElementById('modalMask').classList.add('show');
+}
+function closeModal(){document.getElementById('modalMask').classList.remove('show');}
+document.getElementById('modalMask').addEventListener('click',e=>{if(e.target.id==='modalMask')closeModal();});
+
+/* ==================================================================
+   CSV 解析
+   ================================================================== */
+function parseCSV(text){
+  // 支持带引号字段
+  const rows=[];let cur='',row=[],inQ=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(c==='"'){ if(inQ&&text[i+1]==='"'){cur+='"';i++;}else inQ=!inQ; }
+    else if(c===','&&!inQ){row.push(cur);cur='';}
+    else if(c==='\n'&&!inQ){row.push(cur);rows.push(row);row=[];cur='';}
+    else if(c==='\r'&&!inQ){}
+    else cur+=c;
+  }
+  if(cur!==''||row.length){row.push(cur);rows.push(row);}
+  return rows.filter(r=>r.some(c=>String(c).trim()!==''));
+}
+
+/* ==================================================================
+   App 控制器
+   ================================================================== */
+const App={
+  /* 导航 */
+  goPool(){DB.ui.view='pool';persist();renderAll();},
+  goParams(){DB.ui.view='params';persist();renderAll();},
+  viewTable(id){DB.ui.tableId=id;renderAll();},
+  switchScenario(id){DB.ui.scenarioId=id;const s=byId(DB.scenarios,id);DB.ui.pageId=s?s.pages[0]?.id:null;DB.ui.view='scenario';persist();renderAll();},
+  switchPage(id){DB.ui.pageId=id;DB.ui.view='scenario';persist();renderAll();},
+  toggleMode(){const p=curPage();if(!p)return;p._mode=p._mode==='node'?'table':'node';renderAll();},
+  toggleSound(){soundOn=!soundOn;renderSidebar();toast(soundOn?'音效已开':'音效已关');},
+
+  /* 场景 / 子页 */
+  newScenario(){
+    snapshot();
+    const s={id:uid('sc'),name:'新分析场景',emoji:'📈',color:'#6d8cff',params:[],pages:[]};
+    const p={id:uid('pg'),name:'子页1',sourceTableId:DB.pool[0]?.id||null,nodes:[],links:[],calcFields:[],extraFields:[],extraCells:{},extraRows:0};
+    s.pages.push(p);DB.scenarios.push(s);
+    DB.ui.scenarioId=s.id;DB.ui.pageId=p.id;DB.ui.view='scenario';
+    persist();renderAll();toast('已新建分析场景');
+  },
+  newPage(){
+    snapshot();
+    const s=curScenario();if(!s)return;
+    const p={id:uid('pg'),name:'子页'+(s.pages.length+1),sourceTableId:DB.pool[0]?.id||null,nodes:[],links:[],calcFields:[],extraFields:[],extraCells:{},extraRows:0};
+    s.pages.push(p);DB.ui.pageId=p.id;DB.ui.view='scenario';
+    persist();renderAll();toast('已新建子页');
+  },
+  editPage(id){
+    const s=curScenario(),p=byId(s.pages,id);if(!p)return;
+    openModal('重命名子页',
+      `<div class="field"><label>子页名称</label><input id="pgName" value="${esc(p.name)}"></div>`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.savePageName('${id}')">保存</button>`);
+  },
+  savePageName(id){
+    const p=byId(curScenario().pages,id);p.name=document.getElementById('pgName').value.trim()||p.name;
+    snapshot();persist();closeModal();renderAll();toast('已保存');
+  },
+  bindSource(){
+    const p=curPage();if(!p)return;
+    openModal('选择数据源',
+      `<div class="field"><label>从数据池选择一张表（数据只导一次，多场景共用）</label>
+        <select id="srcSel">${DB.pool.map(t=>`<option value="${t.id}" ${t.id===p.sourceTableId?'selected':''}>${t.emoji||'📋'} ${esc(t.name)}（${t.records.length} 行）</option>`).join('')}</select></div>`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.saveSource()">确定</button>`);
+  },
+  saveSource(){
+    const p=curPage();p.sourceTableId=document.getElementById('srcSel').value;
+    snapshot();persist();closeModal();renderAll();toast('数据源已绑定');
+  },
+
+  /* 参数 */
+  editParam(id){
+    const s=curScenario(),p=id?byId(s.params,id):null;
+    openModal(p?'编辑参数':'新建参数',
+      `<div class="field"><label>参数名</label><input id="pName" value="${esc(p?p.name:'')}" placeholder="如：折扣率"></div>
+       <div class="field"><label>值（数字）</label><input id="pVal" type="number" step="any" value="${esc(p?p.value:'')}" placeholder="如：0.9"></div>
+       <div class="field"><label>说明</label><input id="pDesc" value="${esc(p?p.desc:'')}" placeholder="这个参数干什么用的"></div>
+       <div class="hint">参数改一处，所有引用它的节点自动跟着变。</div>`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.saveParam('${id||''}')">保存</button>`);
+  },
+  saveParam(id){
+    const s=curScenario(),name=document.getElementById('pName').value.trim(),val=num(document.getElementById('pVal').value),desc=document.getElementById('pDesc').value.trim();
+    if(!name)return toast('请输入参数名','err');
+    snapshot();
+    if(id){const p=byId(s.params,id);Object.assign(p,{name,value:val,desc});}
+    else s.params.push({id:uid('p'),name,value:val,desc});
+    persist();closeModal();renderAll();toast('参数已保存');
+  },
+  delParam(id){
+    const s=curScenario();
+    if((p.nodes||[]).some) {}
+    snapshot();s.params=s.params.filter(p=>p.id!==id);
+    persist();renderAll();toast('参数已删除');
+  },
+
+  /* 导入 */
+  openImport(){
+    openModal('导入数据到数据池',
+      `<div class="field"><label>表格名称（可留空，用文件名）</label><input id="impName" placeholder="如：2025年销售数据"></div>
+       <div class="field"><label>选择 CSV 文件</label><button class="btn" onclick="document.getElementById('fileInput').click()">选择文件…</button></div>
+       <div id="impPreview" class="hint">支持 CSV（UTF-8）。Excel 请先另存为 CSV。导入后可做字段映射。</div>
+       <input type="hidden" id="impData" value="">`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.doImport()">导入</button>`);
+  },
+  handleFile(file){
+    const reader=new FileReader();
+    reader.onload=()=>{
+      const text=reader.result;
+      const rows=parseCSV(text);
+      if(rows.length<1)return toast('文件是空的','err');
+      const head=rows[0],data=rows.slice(1);
+      document.getElementById('impData').value=JSON.stringify({head,data});
+      document.getElementById('impName').placeholder=file.name.replace(/\.csv$/i,'');
+      document.getElementById('impPreview').innerHTML=`<b style="color:var(--ok)">✓ 已读取 ${data.length} 行，${head.length} 列</b><br>表头：${head.map(esc).join(' | ')}`;
+    };
+    reader.readAsText(file,'UTF-8');
+  },
+  doImport(){
+    const raw=document.getElementById('impData').value;
+    if(!raw)return toast('请先选择文件','err');
+    const {head,data}=JSON.parse(raw);
+    const name=document.getElementById('impName').value.trim()||'导入的表格';
+    // 字段映射：表头作为字段名（第一版）；ID 用固定映射
+    snapshot();
+    const fields=head.map((h,i)=>({id:'f'+i,name:h.trim()||('列'+(i+1)),type:'text'}));
+    // 猜数字列
+    data.forEach(row=>{});
+    fields.forEach(f=>{
+      const idx=head.indexOf(f.name);
+      const vals=data.map(r=>num(r[idx]));
+      const allNum=data.every(r=>r[idx]!==''&&!isNaN(Number(r[idx])));
+      if(allNum&&data.length)f.type='number';
+    });
+    const records=data.map(row=>({id:uid('r'),cells:Object.fromEntries(fields.map((f,i)=>[f.id,row[i]!==undefined?row[i]:'']))}));
+    const t={id:uid('t'),name,emoji:'📋',fields,records};
+    DB.pool.push(t);
+    DB.ui.view='pool';DB.ui.tableId=t.id;
+    persist();closeModal();renderAll();toast(`已导入「${name}」${records.length} 行`);
+  },
+
+  /* 节点操作 */
+  addNode(type){
+    snapshot();
+    const p=curPage();if(!p)return;
+    if(!p.nodes)p.nodes=[];if(!p.links)p.links=[];
+    const n={id:uid('n'),type,x:60+(p.nodes.length%4)*190,y:60+Math.floor(p.nodes.length/4)*150};
+    if(type==='column'){n.tableId=DB.pool[0]?.id;n.fieldId=DB.pool[0]?.fields[0]?.id;}
+    if(type==='param'){n.paramId=curScenario().params[0]?.id;}
+    if(type==='const'){n.value=1;}
+    if(type==='op'){n.op='mul';}
+    p.nodes.push(n);renderAll();toast('已添加节点');
+  },
+  delNode(id){
+    snapshot();const p=curPage();
+    p.nodes=p.nodes.filter(n=>n.id!==id);
+    p.links=p.links.filter(l=>l.from!==id&&l.to!==id);
+    p.calcFields=(p.calcFields||[]).filter(c=>c.nodeId!==id);
+    renderAll();
+  },
+  nodeColumn(val,id){const p=curPage(),n=byId(p.nodes,id);const [t,f]=val.split('|');n.tableId=t;n.fieldId=f;snapshot();renderAll();},
+  nodeParam(val,id){const p=curPage(),n=byId(p.nodes,id);n.paramId=val;snapshot();renderAll();},
+  nodeConst(val,id){const p=curPage(),n=byId(p.nodes,id);n.value=val;snapshot();renderAll();},
+  nodeOp(val,id){const p=curPage(),n=byId(p.nodes,id);n.op=val;snapshot();renderAll();},
+  nodeDragStart(e,id){
+    if(e.target.classList.contains('port'))return;
+    const p=curPage(),n=byId(p.nodes,id);
+    p.nodes.forEach(x=>x._sel=false);n._sel=true;
+    const startX=e.clientX,startY=e.clientY,ox=n.x,oy=n.y;
+    const el=document.getElementById('node_'+id);
+    document.querySelectorAll('.node').forEach(x=>x.classList.remove('selected'));
+    el.classList.add('selected');
+    const move=ev=>{n.x=Math.max(0,ox+ev.clientX-startX);n.y=Math.max(0,oy+ev.clientY-startY);el.style.left=n.x+'px';el.style.top=n.y+'px';drawLinks(p);};
+    const up=()=>{document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);persist();};
+    document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);
+  },
+  /* 表格编辑：加列 / 加行 / 改单元格 / 字段菜单 */
+  addColumn(){
+    const p=curPage();if(!p)return;
+    openModal('新增列',
+      `<div class="field"><label>列名</label><input id="cfName" placeholder="如：备注 / 数量"></div>
+       <div class="field"><label>类型</label><select id="cfType"><option value="text">文本</option><option value="number">数字</option></select></div>
+       <div class="hint">新增的列可直接在表格里填值，也可以在"搭节点"里当作数据源参与计算。</div>`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.saveColumn()">添加</button>`);
+  },
+  saveColumn(){
+    const p=curPage(),name=document.getElementById('cfName').value.trim(),type=document.getElementById('cfType').value;
+    if(!name)return toast('请输入列名','err');
+    snapshot();
+    p.extraFields=p.extraFields||[];p.extraCells=p.extraCells||{};
+    const f={id:uid('f'),name,type};p.extraFields.push(f);p.extraCells[f.id]={};
+    // 若还没有行，自动补一行方便录入
+    if(!pageRowCount(p))p.extraRows=1;
+    persist();closeModal();renderAll();toast('列已添加');
+  },
+  addRow(){
+    const p=curPage();if(!p)return;snapshot();
+    p.extraRows=(p.extraRows||0)+1;
+    persist();renderAll();toast('已新增一行');
+  },
+  delRow(i){
+    const p=curPage(),src=pageSource(p);if(!p)return;
+    const base=src?src.records.length:0;
+    if(i<base)return toast('源表行不能删除，只能删新增行','err');
+    snapshot();p.extraRows=Math.max(0,(p.extraRows||0)-1);
+    // 清理各列的该行数据并把后面的行前移
+    const allCells=[p.extraCells].concat((p.calcFields||[]).map(c=>({[c.id]:c.result})));
+    Object.keys(p.extraCells||{}).forEach(fid=>{delete p.extraCells[fid][i];});
+    persist();renderAll();toast('已删除行');
+  },
+  editCell(fid,i){
+    const p=curPage();if(!p)return;
+    const cur=pageCellValue(p,fid,i);
+    openModal('编辑单元格',
+      `<div class="field"><label>第 ${i+1} 行的值</label><input id="cellVal" value="${esc(cur)}"></div>`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.saveCell('${fid}',${i})">保存</button>`);
+  },
+  saveCell(fid,i){
+    const p=curPage(),v=document.getElementById('cellVal').value;
+    snapshot();p.extraCells=p.extraCells||{};p.extraCells[fid]=p.extraCells[fid]||{};p.extraCells[fid][i]=v;
+    persist();closeModal();renderAll();
+    if((p.calcFields||[]).length){runNodes(p,curScenario());persist();renderAll();}
+    toast('已保存');
+  },
+  editField(fid,kind){
+    const p=curPage();if(!p)return;
+    let f,list;
+    if(kind==='src'){const src=pageSource(p);f=src&&byId(src.fields,fid);list=src&&src.fields;}
+    else if(kind==='extra'){f=byId(p.extraFields||[],fid);list=p.extraFields;}
+    if(!f)return toast('字段不存在','err');
+    openModal('编辑字段',
+      `<div class="field"><label>字段名</label><input id="fldName" value="${esc(f.name)}"></div>
+       <div class="field"><label>类型</label><select id="fldType"><option value="text" ${f.type==='text'?'selected':''}>文本</option><option value="number" ${f.type==='number'?'selected':''}>数字</option></select></div>
+       ${kind==='src'?'<div class="hint">源表字段：改名/改类型只影响这个子页的显示与计算，不改动数据池原始数据。</div>':''}`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.saveField('${fid}','${kind}')">保存</button>`);
+  },
+  saveField(fid,kind){
+    const p=curPage(),name=document.getElementById('fldName').value.trim(),type=document.getElementById('fldType').value;
+    if(!name)return toast('请输入字段名','err');
+    snapshot();
+    // 子页级字段覆盖（不动原始数据）
+    p.fieldOverrides=p.fieldOverrides||{};
+    p.fieldOverrides[fid]={name,type};
+    if(kind==='extra'){const f=byId(p.extraFields,fid);if(f){f.name=name;f.type=type;}}
+    persist();closeModal();renderAll();toast('字段已保存');
+  },
+  colMenu(kind,id){
+    const label=kind==='calc'?'结果列':'字段';
+    openModal(label+'操作',
+      `<div class="desc">选择对这个${label}做什么：</div>
+       <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
+        ${kind!=='calc'?`<button class="btn" onclick="App.closeModal();App.editField('${id}','${kind}')">✎ 重命名 / 改类型</button>`:''}
+        <button class="btn" onclick="App.hideCol('${kind}','${id}')">🙈 隐藏此列</button>
+        <button class="btn danger" onclick="App.delCol('${kind}','${id}')">🗑 删除此列</button>
+       </div>`,
+      `<button class="btn" onclick="App.closeModal()">关闭</button>`);
+  },
+  hideCol(kind,id){
+    const p=curPage();snapshot();
+    if(kind==='calc'){const c=byId(p.calcFields,id);if(c)c.hidden=true;}
+    else if(kind==='extra'){const f=byId(p.extraFields,id);if(f)f.hidden=true;}
+    else{p.hiddenFields=p.hiddenFields||[];if(!p.hiddenFields.includes(id))p.hiddenFields.push(id);p.hiddenCount=(p.hiddenFields.length);}
+    persist();closeModal();renderAll();toast('列已隐藏');
+  },
+  showHidden(){
+    const p=curPage();snapshot();p.hiddenFields=[];p.hiddenCount=0;
+    (p.extraFields||[]).forEach(f=>f.hidden=false);(p.calcFields||[]).forEach(c=>c.hidden=false);
+    persist();renderAll();
+  },
+  delCol(kind,id){
+    const p=curPage();snapshot();
+    if(kind==='calc')p.calcFields=(p.calcFields||[]).filter(c=>c.id!==id);
+    else if(kind==='extra'){p.extraFields=(p.extraFields||[]).filter(f=>f.id!==id);if(p.extraCells)delete p.extraCells[id];}
+    else toast('源表字段不能从数据池删除，已在此隐藏','ok'),(p.hiddenFields=p.hiddenFields||[]).push(id),p.hiddenCount=p.hiddenFields.length;
+    persist();closeModal();renderAll();
+  },
+  setOutput(){
+    const p=curPage();const n=(p.nodes||[]).find(x=>x._sel);if(!n)return;
+    if(!p.calcFields)p.calcFields=[];
+    const name=n.type==='op'?({add:'加法结果',sub:'减法结果',mul:'乘积',div:'商',sum:'求和',avg:'平均'}[n.op]):'计算结果';
+    p.calcFields.push({id:uid('cf'),name,nodeId:n.id});
+    snapshot();runNodes(p,curScenario());persist();renderAll();toast('已设为输出列，点"运行计算"生成结果');
+  },
+  removeCalc(id){const p=curPage();p.calcFields=p.calcFields.filter(c=>c.id!==id);snapshot();persist();renderAll();},
+  clearCalc(){const p=curPage();p.calcFields=[];snapshot();persist();renderAll();},
+  clearNodes(){if(!confirm('清空所有节点和连线？'))return;snapshot();const p=curPage();p.nodes=[];p.links=[];p.calcFields=[];persist();renderAll();},
+  runCalc(){
+    const p=curPage(),s=curScenario();
+    // 找出所有运算节点，自动把它们的结果设为输出列（省去手动"设为输出列"）
+    const opNodes=(p.nodes||[]).filter(n=>n.type==='op');
+    if(!opNodes.length)return toast('请先搭节点：加一个运算节点并连线','err');
+    if(!p.calcFields)p.calcFields=[];
+    let added=0;
+    opNodes.forEach(n=>{
+      if(!p.calcFields.some(c=>c.nodeId===n.id)){
+        const nm={add:'结果·加',sub:'结果·减',mul:'结果·乘',div:'结果·除',sum:'结果·求和',avg:'结果·平均'}[n.op]||'计算结果';
+        p.calcFields.push({id:uid('cf'),name:nm,nodeId:n.id});added++;
+      }
+    });
+    runNodes(p,s);
+    p._mode='table';  // 自动切回表格，直接看到结果列
+    snapshot();persist();renderAll();
+    toast(added?`已生成 ${added} 个结果列 ✓`:'已更新结果列 ✓');
+  },
+
+  /* 连线：端口拖动 */
+  initPorts(){
+    document.addEventListener('mousedown',e=>{
+      const port=e.target.closest('.port');if(!port)return;
+      if(port.classList.contains('out')){
+        e.stopPropagation();
+        const p=curPage(),fromId=port.dataset.node;
+        const svg=document.getElementById('nodeSvg'),canvas=document.getElementById('nodeCanvas');
+        const r0=port.getBoundingClientRect(),rc=canvas.getBoundingClientRect();
+        const x0=r0.left+r0.width/2-rc.left,y0=r0.top+r0.height/2-rc.top;
+        let tmp=document.createElementNS('http://www.w3.org/2000/svg','path');
+        tmp.setAttribute('fill','none');tmp.setAttribute('stroke','rgba(124,156,255,.5)');tmp.setAttribute('stroke-width','2');
+        svg.appendChild(tmp);
+        const move=ev=>{
+          const x=ev.clientX-rc.left,y=ev.clientY-rc.top,mx=(x0+x)/2;
+          tmp.setAttribute('d',`M${x0},${y0} C${mx},${y0} ${mx},${y} ${x},${y}`);
+        };
+        const up=ev=>{
+          document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);tmp.remove();
+          const tgt=document.elementFromPoint(ev.clientX,ev.clientY);
+          const inPort=tgt&&tgt.closest('.port.in');
+          if(inPort){
+            const toId=inPort.dataset.node,pt=parseInt(inPort.dataset.port);
+            if(toId!==fromId&&!p.links.some(l=>l.from===fromId&&l.to===toId&&l.port===pt)){
+              snapshot();p.links.push({id:uid('l'),from:fromId,to:toId,port:pt});persist();drawLinks(p);toast('已连线');
+            }
+          }
+        };
+        document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);
+      }
+    },true);
+  },
+
+  /* 导入导出 */
+  exportJSON(){
+    const blob=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    a.download='数据工作台备份_'+new Date().toISOString().slice(0,10)+'.json';a.click();
+    toast('备份已下载');
+  },
+  importJSON(){
+    const inp=document.createElement('input');inp.type='file';inp.accept='.json';
+    inp.onchange=()=>{
+      const f=inp.files[0];if(!f)return;
+      const r=new FileReader();
+      r.onload=()=>{
+        try{const d=JSON.parse(r.result);if(!d.pool||!d.scenarios)throw 0;
+          snapshot();DB=d;DB.ui.view='scenario';DB.ui.scenarioId=d.scenarios[0]?.id;
+          persist();renderAll();toast('备份已恢复');
+        }catch(e){toast('文件格式不对','err');}
+      };
+      r.readAsText(f);
+    };
+    inp.click();
+  },
+
+  undo,redo,
+  closeModal
+};
+
+/* ---------- 启动 ---------- */
+document.getElementById('fileInput').addEventListener('change',e=>{
+  if(e.target.files[0])App.handleFile(e.target.files[0]);
+  e.target.value='';
+});
+window.addEventListener('resize',()=>{const p=curPage();if(p&&p._mode==='node')drawLinks(p);});
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();e.shiftKey?App.redo():App.undo();}
+  if((e.ctrlKey||e.metaKey)&&e.key==='y'){e.preventDefault();App.redo();}
+  if(e.key==='Escape')closeModal();
+});
+DB=loadDB();
+if(!DB.ui)DB.ui={view:'scenario',scenarioId:DB.scenarios[0]?.id,pageId:DB.scenarios[0]?.pages[0]?.id};
+App.initPorts();
+renderAll();
+
+/* ==================================================================
+   完整规格扩展包 v2 —— 数据清洗 / 图表 / 搜索 / 备份 / 输出 / 增强
+   以追加方式挂载，不改动已验证的核心逻辑
+   ================================================================== */
+(function(){
+'use strict';
+
+/* ---------- CSS 注入 ---------- */
+const _st=document.createElement('style');
+_st.textContent=`
+.view-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.view-tabs .vt{padding:7px 14px;border-radius:8px;background:var(--card2);border:1px solid var(--line);color:var(--txt2);font-size:12px;cursor:pointer;white-space:nowrap;transition:.18s}
+.view-tabs .vt:hover{border-color:var(--accent);color:var(--txt)}
+.view-tabs .vt.active{background:linear-gradient(135deg,rgba(109,140,255,.22),rgba(155,109,255,.16));border-color:var(--accent);color:#fff}
+.tag-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:20px;background:rgba(109,140,255,.13);border:1px solid rgba(109,140,255,.3);color:#a9bcff;font-size:11px;white-space:nowrap}
+.stat-mini{display:inline-flex;flex-direction:column;gap:2px;padding:10px 16px;border-radius:10px;background:var(--card2);border:1px solid var(--line);min-width:92px}
+.stat-mini .n{font-size:20px;font-weight:700;color:var(--accent)}
+.stat-mini .l{font-size:11px;color:var(--txt3)}
+.chart-box{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.chart-box h4{margin:0 0 10px;font-size:13px;color:var(--txt);display:flex;align-items:center;gap:8px}
+.chart-box svg{width:100%;height:260px;display:block}
+.search-box{display:flex;gap:8px;margin-bottom:14px}
+.search-box input{flex:1;font-size:14px;padding:11px 14px}
+.search-hit{padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card2);margin-bottom:7px;cursor:pointer;transition:.15s}
+.search-hit:hover{border-color:var(--accent);transform:translateX(3px)}
+.search-hit .k{font-size:11px;color:var(--accent);font-weight:600}
+.search-hit .c{font-size:12px;color:var(--txt2);margin-top:3px}
+.snap-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card2);margin-bottom:7px}
+.snap-item .g{flex:1}
+.snap-item .t{font-size:12px;color:var(--txt)}
+.snap-item .d{font-size:11px;color:var(--txt3);margin-top:2px}
+.log-item{padding:7px 10px;border-left:2px solid var(--accent);background:var(--card2);font-size:12px;color:var(--txt2);margin-bottom:5px;border-radius:0 6px 6px 0}
+.log-item .tm{color:var(--txt3);font-size:11px;margin-right:8px}
+.field-meta{font-size:11px;color:var(--txt3);margin-top:3px}
+.warn-cell{background:rgba(255,90,90,.14)!important;color:#ff8a8a!important}
+.filter-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding:9px 12px;border-radius:9px;background:var(--card2);border:1px solid var(--line)}
+.filter-bar select,.filter-bar input{padding:6px 9px;font-size:12px}
+.hint-link{color:var(--accent);cursor:pointer;font-size:12px}
+.plugin-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card2);margin-bottom:7px}
+.switch{width:38px;height:21px;border-radius:12px;background:var(--line);position:relative;cursor:pointer;transition:.2s;flex-shrink:0}
+.switch.on{background:var(--accent)}
+.switch::after{content:'';position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:#fff;transition:.2s}
+.switch.on::after{left:20px}
+.map-row{display:grid;grid-template-columns:1fr 30px 1fr;gap:8px;align-items:center;margin-bottom:6px}
+.map-arrow{text-align:center;color:var(--txt3)}
+`;
+document.head.appendChild(_st);
+
+/* ---------- 数据模型升级 / 版本兼容 B6 ---------- */
+function upgradeDB(d){
+  d.meta=d.meta||{};
+  d.meta.version=Math.max(d.meta.version||1,2);
+  d.snapshots=d.snapshots||[];
+  d.trash=d.trash||[];
+  d.logs=d.logs||[];
+  d.charts=d.charts||[];
+  d.plugins=d.plugins||[
+    {id:'csv',name:'CSV 导入/导出',on:true,desc:'内置'},
+    {id:'chart',name:'图表视图',on:true,desc:'内置'},
+    {id:'clean',name:'数据清洗',on:true,desc:'内置'},
+    {id:'webhook',name:'条件通知',on:false,desc:'需配置网址'}
+  ];
+  d.settings=d.settings||{autoBackup:true,calcCache:true,backupMax:20,webhook:'',autoRecalc:0};
+  d.mapTemplates=d.mapTemplates||[];
+  (d.scenarios||[]).forEach(s=>{
+    s.params=s.params||[];
+    s.params.forEach(p=>{p.category=p.category||'业务参数';p.history=p.history||[];});
+    (s.pages||[]).forEach(p=>{
+      p.extraFields=p.extraFields||[];p.extraCells=p.extraCells||{};p.calcFields=p.calcFields||[];
+      p.fieldMeta=p.fieldMeta||{};p.sort=p.sort||null;p.filter=p.filter||null;
+    });
+  });
+  return d;
+}
+DB=upgradeDB(DB);
+
+/* ---------- 通用工具 ---------- */
+function _download(name,content,type){
+  const blob=new Blob([content],{type:type||'text/plain;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function AUDIT(action,detail){
+  DB.logs.unshift({id:uid('lg'),tm:Date.now(),action,detail:detail||''});
+  if(DB.logs.length>500)DB.logs.length=500;
+}
+function _fmtTime(ts){const d=new Date(ts);return d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}
+function _num(v){const n=Number(v);return isNaN(n)?0:n;}
+function _unique(arr){return [...new Set(arr)];}
+function _deep(o){return JSON.parse(JSON.stringify(o));}
+
+/* ---------- 自动备份 ---------- */
+function autoBackupIfNeeded(){
+  if(!DB.settings.autoBackup)return;
+  const last=DB.snapshots[0];
+  if(last&&Date.now()-last.tm<30*60*1000)return; // 30分钟一次
+  DB.snapshots.unshift({id:uid('sn'),tm:Date.now(),data:_deep(DB),auto:true});
+  if(DB.snapshots.length>(DB.settings.backupMax||20))DB.snapshots.length=DB.settings.backupMax||20;
+}
+autoBackupIfNeeded();
+
+/* ---------- 新视图渲染函数 ---------- */
+function renderClean(){
+  const tables=DB.pool;
+  document.getElementById('wsHead').innerHTML=`
+    <div class="ws-title"><span class="emoji">🧹</span>数据清洗</div>
+    <div class="ws-actions"><button class="btn sm" onclick="App.healthReport()">📋 数据体检</button></div>`;
+  let html=`<div class="card">
+    <div class="desc">清洗在数据池的表上操作，清洗后所有引用这张表的分析同步更新。每次清洗会自动留一个恢复点。</div>
+    <div class="field"><label>选择要清洗的表</label><select id="cleanTable" onchange="App.renderCleanFields()">
+      <option value="">选择表…</option>${tables.map(t=>`<option value="${t.id}">${esc(t.name)}（${t.records.length} 行）</option>`).join('')}
+    </select></div>
+    <div id="cleanFields"></div>
+  </div>`;
+  document.getElementById('wsBody').innerHTML=html;
+}
+function renderCharts(){
+  document.getElementById('wsHead').innerHTML=`
+    <div class="ws-title"><span class="emoji">📈</span>图表视图</div>
+    <div class="ws-actions"><button class="btn primary sm" onclick="App.addChart()">＋ 新建图表</button><button class="btn sm" onclick="App.refreshCharts()">🔄 刷新</button></div>`;
+  const el=document.getElementById('wsBody');
+  if(!DB.charts.length){
+    el.innerHTML=`<div class="card"><div class="empty"><div class="icon">📈</div><h3>还没有图表</h3>
+      <p>新建图表，选一张表和数值列，自动生成柱状图/折线图/饼图，跟随数据更新。</p>
+      <button class="btn primary" style="margin-top:16px" onclick="App.addChart()">新建第一个图表</button></div></div>`;
+    return;
+  }
+  el.innerHTML=DB.charts.map(c=>chartHTML(c)).join('');
+}
+function renderSearch(){
+  document.getElementById('wsHead').innerHTML=`<div class="ws-title"><span class="emoji">🔍</span>全局搜索</div>`;
+  document.getElementById('wsBody').innerHTML=`<div class="card">
+    <div class="search-box"><input id="searchQ" placeholder="搜表名、字段名、单元格的值、参数…" onkeydown="if(event.key==='Enter')App.doSearch()">
+      <button class="btn primary" onclick="App.doSearch()">搜索</button></div>
+    <div id="searchResult"><div class="hint">输入关键词后回车。搜索范围覆盖数据池、字段、记录值、参数、节点。</div></div>
+  </div>`;
+}
+function renderBackup(){
+  document.getElementById('wsHead').innerHTML=`
+    <div class="ws-title"><span class="emoji">🛡️</span>备份中心</div>
+    <div class="ws-actions"><button class="btn primary sm" onclick="App.snapshotNow()">＋ 立即备份</button><button class="btn sm" onclick="App.exportJSON()">⬇ 导出全部</button><button class="btn sm" onclick="App.importJSON()">⬆ 导入恢复</button></div>`;
+  const autoOn=DB.settings.autoBackup;
+  document.getElementById('wsBody').innerHTML=`
+    <div class="card">
+      <h3>自动备份 <span class="switch ${autoOn?'on':''}" onclick="App.toggleAutoBackup()" title="开关"></span></h3>
+      <div class="desc">每 30 分钟自动存一次快照，保留最近 ${DB.settings.backupMax} 份。快照存在本机浏览器里。</div>
+      <div class="filter-bar">
+        <span style="font-size:12px;color:var(--txt3)">保留份数</span>
+        <select onchange="App.setBackupMax(this.value)">${[10,20,50,100].map(n=>`<option value="${n}" ${DB.settings.backupMax==n?'selected':''}>${n} 份</option>`).join('')}</select>
+      </div>
+    </div>
+    <div class="card">
+      <h3>历史快照 · ${DB.snapshots.length} 份</h3>
+      ${DB.snapshots.length?DB.snapshots.map(s=>`<div class="snap-item">
+        <span>${s.auto?'🕐':'💾'}</span><div class="g"><div class="t">${s.auto?'自动备份':'手动备份'}</div>
+        <div class="d">${_fmtTime(s.tm)} · ${(s.data.pool||[]).length} 张表 · ${(s.data.scenarios||[]).length} 个场景</div></div>
+        <button class="btn sm" onclick="App.restoreSnapshot('${s.id}')">恢复</button>
+        <button class="btn sm danger" onclick="App.delSnapshot('${s.id}')">删除</button>
+      </div>`).join(''):'<div class="empty" style="padding:20px"><p>还没有快照，点右上角"立即备份"。</p></div>'}
+    </div>
+    <div class="card">
+      <h3>🗑 回收站 · ${DB.trash.length} 项</h3>
+      <div class="desc">删除的表先进回收站，可恢复。清空后不可找回。</div>
+      ${DB.trash.length?DB.trash.map(t=>`<div class="snap-item">
+        <span>📦</span><div class="g"><div class="t">${esc(t.name)}</div><div class="d">${esc(t.kind)} · 删于 ${_fmtTime(t.tm)}</div></div>
+        <button class="btn sm" onclick="App.restoreTrash('${t.id}')">恢复</button>
+      </div>`).join(''):'<div class="hint">回收站是空的。</div>'}
+      ${DB.trash.length?`<button class="btn sm danger" style="margin-top:10px" onclick="App.purgeTrash()">清空回收站</button>`:''}
+    </div>`;
+}
+function renderLogs(){
+  document.getElementById('wsHead').innerHTML=`
+    <div class="ws-title"><span class="emoji">📜</span>操作日志</div>
+    <div class="ws-actions"><button class="btn sm" onclick="App.clearLogs()">清空</button></div>`;
+  document.getElementById('wsBody').innerHTML=`<div class="card">
+    <div class="desc">记录关键操作，数据对不上时可以追溯是哪一步出的问题。</div>
+    ${DB.logs.length?DB.logs.map(l=>`<div class="log-item"><span class="tm">${_fmtTime(l.tm)}</span>${esc(l.action)} ${l.detail?'<span style="color:var(--txt3)">· '+esc(l.detail)+'</span>':''}</div>`).join(''):'<div class="hint">还没有日志。</div>'}
+  </div>`;
+}
+function renderPlugins(){
+  document.getElementById('wsHead').innerHTML=`<div class="ws-title"><span class="emoji">🧩</span>插件管理</div>`;
+  document.getElementById('wsBody').innerHTML=`<div class="card">
+    <div class="desc">插件是可开关的功能模块。关闭后对应入口隐藏，核心数据不受影响。</div>
+    ${DB.plugins.map(p=>`<div class="plugin-item">
+      <span class="switch ${p.on?'on':''}" onclick="App.togglePlugin('${p.id}')"></span>
+      <div style="flex:1"><div style="font-size:13px;color:var(--txt)">${esc(p.name)}</div><div style="font-size:11px;color:var(--txt3)">${esc(p.desc)}</div></div>
+    </div>`).join('')}
+    <div class="hint" style="margin-top:12px">架构已预留插件接口：新文件格式、新运算、新图表都按统一约定接入，不改核心代码。</div>
+  </div>`;
+}
+
+/* ---------- 图表 SVG 绘制 ---------- */
+function chartHTML(c){
+  const t=DB.pool.find(x=>x.id===c.tableId);
+  if(!t)return `<div class="chart-box"><h4>${esc(c.name)} <span style="color:var(--txt3);font-size:11px">数据源已删除</span></h4></div>`;
+  const f=t.fields.find(x=>x.id===c.fieldId);
+  const labels=t.records.slice(0,12).map((r,i)=>String(r.cells[t.fields[0].id]||('#'+(i+1))));
+  const vals=t.records.slice(0,12).map(r=>_num(r.cells[c.fieldId]));
+  let svg='';
+  const W=600,H=240,pad=36;
+  if(c.type==='bar'){
+    const max=Math.max(1,...vals),bw=(W-pad*2)/Math.max(1,vals.length);
+    svg=`<line x1="${pad}" y1="${H-pad}" x2="${W-pad}" y2="${H-pad}" stroke="var(--line)"/>
+      ${vals.map((v,i)=>{const h=(v/max)*(H-pad*2);const x=pad+i*bw+bw*0.15;return `<rect x="${x}" y="${H-pad-h}" width="${bw*0.7}" height="${h}" fill="url(#gb)" rx="3"><title>${esc(labels[i])}: ${v}</title></rect><text x="${x+bw*0.35}" y="${H-pad+14}" font-size="10" fill="var(--txt3)" text-anchor="middle">${esc(labels[i].slice(0,4))}</text>`;}).join('')}`;
+  }else if(c.type==='line'){
+    const max=Math.max(1,...vals),step=(W-pad*2)/Math.max(1,vals.length-1||1);
+    const pts=vals.map((v,i)=>`${pad+i*step},${H-pad-(v/max)*(H-pad*2)}`).join(' ');
+    svg=`<line x1="${pad}" y1="${H-pad}" x2="${W-pad}" y2="${H-pad}" stroke="var(--line)"/>
+      <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
+      ${vals.map((v,i)=>`<circle cx="${pad+i*step}" cy="${H-pad-(v/max)*(H-pad*2)}" r="3.5" fill="#fff" stroke="var(--accent)" stroke-width="2"><title>${esc(labels[i])}: ${v}</title></circle><text x="${pad+i*step}" y="${H-pad+14}" font-size="10" fill="var(--txt3)" text-anchor="middle">${esc(labels[i].slice(0,4))}</text>`).join('')}`;
+  }else{
+    const total=vals.reduce((a,b)=>a+b,0)||1;let ang=-Math.PI/2;const cx=W/2,cy=H/2,R=90;
+    const colors=['#6d8cff','#3ddc97','#ffb84d','#9b6dff','#ff6b9d','#4dd0e1'];
+    svg=vals.map((v,i)=>{
+      const sweep=(v/total)*Math.PI*2,end=ang+sweep;
+      const x1=cx+R*Math.cos(ang),y1=cy+R*Math.sin(ang),x2=cx+R*Math.cos(end),y2=cy+R*Math.sin(end);
+      const large=sweep>Math.PI?1:0;const d=`M${cx},${cy} L${x1},${y1} A${R},${R} 0 ${large},1 ${x2},${y2} Z`;
+      ang=end;return `<path d="${d}" fill="${colors[i%colors.length]}" opacity=".88"><title>${esc(labels[i])}: ${v} (${Math.round(v/total*100)}%)</title></path>`;
+    }).join('');
+  }
+  return `<div class="chart-box">
+    <h4>${esc(c.name)} <span class="tag-chip">${c.type==='bar'?'柱状':c.type==='line'?'折线':'饼图'} · ${esc(f?f.name:'')}</span>
+      <span style="flex:1"></span><button class="btn sm" onclick="App.delChart('${c.id}')">删除</button></h4>
+    <svg viewBox="0 0 ${W} ${H}"><defs><linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d8cff"/><stop offset="1" stop-color="#9b6dff"/></linearGradient></defs>${svg}</svg>
+  </div>`;
+}
+
+window._DW_EXT={upgradeDB,AUDIT,_download,_fmtTime,_num,_deep,chartHTML,renderClean,renderCharts,renderSearch,renderBackup,renderLogs,renderPlugins,renderWS,renderSidebar,renderAll};
+})();
+/* ==================================================================
+   扩展包 App 方法（一）：导航 / 清洗 / 图表 / 搜索 / 备份 / 输出
+   ================================================================== */
+(function(){
+'use strict';
+const _D=window._DW_EXT;
+const {AUDIT,_download,_fmtTime,_num,_deep,chartHTML}=_D;
+
+Object.assign(App,{
+  /* 新导航 */
+  goClean(){DB.ui.view='clean';persist();renderAll();},
+  goCharts(){DB.ui.view='charts';persist();renderAll();},
+  goSearch(){DB.ui.view='search';persist();renderAll();},
+  goBackup(){DB.ui.view='backup';persist();renderAll();},
+  goLogs(){DB.ui.view='logs';persist();renderAll();},
+  goPlugins(){DB.ui.view='plugins';persist();renderAll();},
+
+  /* ===== 数据清洗 A2 ===== */
+  renderCleanFields(){
+    const t=byId(DB.pool,document.getElementById('cleanTable').value);
+    const box=document.getElementById('cleanFields');if(!t)return box.innerHTML='';
+    const numFields=t.fields.filter(f=>f.type==='number');
+    box.innerHTML=`
+      <div class="filter-bar">
+        <span style="font-size:12px;color:var(--txt3)">清洗字段</span>
+        <select id="cleanField">${t.fields.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select>
+      </div>
+      <div class="view-tabs">
+        <span class="vt" onclick="App.cleanOp('dedup')">🔁 去重</span>
+        <span class="vt" onclick="App.cleanOp('fill')">🩹 填空</span>
+        <span class="vt" onclick="App.cleanOp('trim')">🧹 去空格</span>
+        <span class="vt" onclick="App.cleanOp('unify')">🔗 格式统一</span>
+        ${numFields.length?`<span class="vt" onclick="App.cleanOp('anomaly')">⚠️ 异常值</span>`:''}
+      </div>
+      <div id="cleanOpBox" class="hint">选一个操作。每次清洗前会自动留恢复点（在备份中心可回滚）。</div>`;
+  },
+  cleanOp(op){
+    const t=byId(DB.pool,document.getElementById('cleanTable').value);
+    const fid=document.getElementById('cleanField').value;
+    const box=document.getElementById('cleanOpBox');
+    if(!t||!fid)return toast('先选表和字段','err');
+    if(op==='fill'){
+      box.innerHTML=`<div class="field"><label>空值填充为</label><input id="fillVal" placeholder="如 0 或 缺失"></div>
+        <button class="btn primary sm" onclick="App.doClean('fill')">执行</button>`;
+    }else if(op==='unify'){
+      box.innerHTML=`<div class="field"><label>把这些写法统一（用 / 分隔，第一个为标准）</label><input id="unifyVal" placeholder="如 北京/北京市/ beijing"></div>
+        <button class="btn primary sm" onclick="App.doClean('unify')">执行</button>`;
+    }else if(op==='anomaly'){
+      box.innerHTML=`<div class="field"><label>数值下限（小于则该格标红）</label><input id="anLow" type="number" placeholder="如 0"></div>
+        <div class="field"><label>数值上限（大于则该格标红，可留空）</label><input id="anHigh" type="number" placeholder="留空表示不限"></div>
+        <button class="btn primary sm" onclick="App.doClean('anomaly')">标记</button>`;
+    }else{
+      const label={dedup:'按此字段去重，重复行只留第一条',trim:'去掉此字段值前后的空格'}[op];
+      box.innerHTML=`<div class="desc">${label}</div><button class="btn primary sm" onclick="App.doClean('${op}')">执行</button>`;
+    }
+  },
+  doClean(op){
+    const t=byId(DB.pool,document.getElementById('cleanTable').value);
+    const fid=document.getElementById('cleanField').value;
+    if(!t||!fid)return toast('先选表和字段','err');
+    // 留恢复点
+    snapshot();
+    t._cleanSnapshots=t._cleanSnapshots||[];
+    t._cleanSnapshots.push(_deep(t.records));
+    if(t._cleanSnapshots.length>10)t._cleanSnapshots.shift();
+    let changed=0;
+    if(op==='dedup'){
+      const seen=new Set(),keep=[];
+      t.records.forEach(r=>{const k=String(r.cells[fid]).trim();if(!seen.has(k)){seen.add(k);keep.push(r);}else changed++;});
+      t.records=keep;
+    }else if(op==='fill'){
+      const v=document.getElementById('fillVal').value;
+      t.records.forEach(r=>{if(r.cells[fid]===''||r.cells[fid]===null||r.cells[fid]===undefined){r.cells[fid]=v;changed++;}});
+    }else if(op==='trim'){
+      t.records.forEach(r=>{if(typeof r.cells[fid]==='string'){const n=r.cells[fid].trim();if(n!==r.cells[fid]){r.cells[fid]=n;changed++;}}});
+    }else if(op==='unify'){
+      const parts=(document.getElementById('unifyVal').value||'').split('/').map(x=>x.trim()).filter(Boolean);
+      if(parts.length<2)return toast('请填至少两个写法，用 / 分隔','err');
+      const std=parts[0];
+      t.records.forEach(r=>{const v=String(r.cells[fid]).trim();if(parts.includes(v)&&v!==std){r.cells[fid]=std;changed++;}});
+    }else if(op==='anomaly'){
+      const lo=document.getElementById('anLow').value,hi=document.getElementById('anHigh').value;
+      t._warns=t._warns||{};
+      t.records.forEach(r=>{const v=_num(r.cells[fid]);let bad=false;
+        if(lo!==''&&v<_num(lo))bad=true;if(hi!==''&&v>_num(hi))bad=true;
+        if(bad){t._warns[fid+':'+r.id]=true;changed++;}});
+    }
+    AUDIT('数据清洗',`${t.name} · ${op} · 影响 ${changed} 处`);
+    runAllCalcs();
+    persist();renderAll();
+    toast(`清洗完成，影响 ${changed} 处。可去备份中心回滚。`);
+  },
+  undoClean(){
+    const t=byId(DB.pool,document.getElementById('cleanTable')?.value);
+    if(!t||!t._cleanSnapshots||!t._cleanSnapshots.length)return toast('没有恢复点','err');
+    snapshot();t.records=t._cleanSnapshots.pop();
+    AUDIT('撤销清洗',t.name);persist();renderAll();toast('已恢复到清洗前');
+  },
+
+  /* ===== 数据体检 D9 ===== */
+  healthReport(){
+    const t=byId(DB.pool,document.getElementById('cleanTable')?.value)||DB.pool[0];
+    if(!t)return toast('没有表','err');
+    let empty=0,dup=0,anomaly=0;const seen=new Set();
+    t.records.forEach(r=>{let allEmpty=true;
+      const key=t.fields.map(f=>r.cells[f.id]).join('|');
+      if(seen.has(key))dup++;else seen.add(key);
+      t.fields.forEach(f=>{const v=r.cells[f.id];if(v!==''&&v!==null&&v!==undefined)allEmpty=false;
+        if(f.type==='number'&&v!==''&&isNaN(Number(v)))anomaly++;});
+      if(allEmpty)empty++;
+    });
+    openModal('数据体检报告 · '+t.name,
+      `<div class="stat-mini" style="display:inline-flex"><span class="n">${t.records.length}</span><span class="l">总行数</span></div>
+       <div class="stat-mini" style="display:inline-flex"><span class="n">${t.fields.length}</span><span class="l">字段数</span></div>
+       <div class="stat-mini" style="display:inline-flex"><span class="n" style="color:#ffb84d">${empty}</span><span class="l">全空行</span></div>
+       <div class="stat-mini" style="display:inline-flex"><span class="n" style="color:#ffb84d">${dup}</span><span class="l">重复行</span></div>
+       <div class="stat-mini" style="display:inline-flex"><span class="n" style="color:#ff8a8a">${anomaly}</span><span class="l">格式异常</span></div>
+       <div class="hint" style="margin-top:14px">${empty+dup+anomaly===0?'✅ 数据质量良好，没有发现明显问题。':'建议用上面的清洗功能处理异常数据。'}</div>`,
+      `<button class="btn primary" onclick="App.closeModal()">知道了</button>`);
+  },
+
+  /* ===== 图表 A4.4 ===== */
+  addChart(){
+    if(!DB.pool.length)return toast('先在数据池导入一张表','err');
+    openModal('新建图表',
+      `<div class="field"><label>图表名称</label><input id="chName" placeholder="如：各城市价格"></div>
+       <div class="field"><label>数据表</label><select id="chTable" onchange="App.chartFields()">${DB.pool.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>
+       <div class="field"><label>数值列</label><select id="chField"></select></div>
+       <div class="field"><label>图表类型</label><select id="chType"><option value="bar">柱状图</option><option value="line">折线图</option><option value="pie">饼图</option></select></div>`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.saveChart()">创建</button>`);
+    this.chartFields();
+  },
+  chartFields(){
+    const t=byId(DB.pool,document.getElementById('chTable')?.value);
+    const sel=document.getElementById('chField');if(!t||!sel)return;
+    const nums=t.fields.filter(f=>f.type==='number');
+    sel.innerHTML=(nums.length?nums:t.fields).map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join('');
+  },
+  saveChart(){
+    const name=document.getElementById('chName').value.trim()||'未命名图表';
+    const tableId=document.getElementById('chTable').value,fieldId=document.getElementById('chField').value,type=document.getElementById('chType').value;
+    snapshot();DB.charts.push({id:uid('ch'),name,tableId,fieldId,type});
+    AUDIT('新建图表',name);persist();closeModal();renderAll();toast('图表已创建');
+  },
+  delChart(id){snapshot();DB.charts=DB.charts.filter(c=>c.id!==id);AUDIT('删除图表');persist();renderAll();toast('已删除');},
+  refreshCharts(){renderAll();toast('图表已刷新');},
+
+  /* ===== 全局搜索 B3 ===== */
+  doSearch(){
+    const q=(document.getElementById('searchQ').value||'').trim().toLowerCase();
+    const box=document.getElementById('searchResult');
+    if(!q)return box.innerHTML='<div class="hint">请输入关键词。</div>';
+    const hits=[];
+    DB.pool.forEach(t=>{
+      if(t.name.toLowerCase().includes(q))hits.push({k:'数据表',c:t.name,fn:`App.viewTable('${t.id}')`});
+      t.fields.forEach(f=>{
+        if(f.name.toLowerCase().includes(q))hits.push({k:`字段 · ${t.name}`,c:f.name,fn:`App.viewTable('${t.id}')`});
+      });
+      t.records.forEach((r,i)=>{
+        t.fields.forEach(f=>{const v=String(r.cells[f.id]||'');if(v.toLowerCase().includes(q))hits.push({k:`值 · ${t.name} 第${i+1}行`,c:`${f.name}: ${v}`,fn:`App.viewTable('${t.id}')`});});
+      });
+    });
+    DB.scenarios.forEach(s=>{
+      if(s.name.toLowerCase().includes(q))hits.push({k:'分析场景',c:s.name,fn:`App.switchScenario('${s.id}')`});
+      s.params.forEach(p=>{if(p.name.toLowerCase().includes(q))hits.push({k:`参数 · ${s.name}`,c:`${p.name} = ${p.value}`,fn:`App.goParams()`});});
+      (s.pages||[]).forEach(p=>{
+        if(p.name.toLowerCase().includes(q))hits.push({k:`子页 · ${s.name}`,c:p.name,fn:`App.switchScenario('${s.id}');App.switchPage('${p.id}')`});
+      });
+    });
+    const show=hits.slice(0,60);
+    box.innerHTML=show.length?`<div class="hint" style="margin-bottom:8px">找到 ${hits.length} 条${hits.length>60?'，显示前 60':''}</div>`+
+      show.map(h=>`<div class="search-hit" onclick="${h.fn}"><div class="k">${esc(h.k)}</div><div class="c">${esc(h.c)}</div></div>`).join('')
+      :'<div class="hint">没有找到匹配内容。</div>';
+  },
+
+  /* ===== 备份中心 B1 / D5 ===== */
+  snapshotNow(){snapshot();DB.snapshots.unshift({id:uid('sn'),tm:Date.now(),data:_deep(DB),auto:false});
+    if(DB.snapshots.length>(DB.settings.backupMax||20))DB.snapshots.length=DB.settings.backupMax||20;
+    AUDIT('手动备份');persist();renderAll();toast('备份已创建');},
+  restoreSnapshot(id){
+    const s=byId(DB.snapshots,id);if(!s)return;
+    if(!confirm('恢复到此快照？当前未备份的改动会丢失（会先自动存一份当前状态）。'))return;
+    DB.snapshots.unshift({id:uid('sn'),tm:Date.now(),data:_deep(DB),auto:false});
+    const keepLogs=DB.logs;DB=_deep(s.data);DB.logs=keepLogs;DB.ui.view='scenario';
+    DB=window._DW_EXT.upgradeDB(DB);AUDIT('恢复快照',_fmtTime(s.tm));persist();renderAll();toast('已恢复到快照');
+  },
+  delSnapshot(id){snapshot();DB.snapshots=DB.snapshots.filter(s=>s.id!==id);persist();renderAll();toast('已删除');},
+  toggleAutoBackup(){DB.settings.autoBackup=!DB.settings.autoBackup;AUDIT('切换自动备份',DB.settings.autoBackup?'开':'关');persist();renderAll();},
+  setBackupMax(v){DB.settings.backupMax=Number(v);persist();renderAll();toast('已设置');},
+  restoreTrash(id){
+    const i=DB.trash.findIndex(t=>t.id===id);if(i<0)return;
+    const item=DB.trash.splice(i,1)[0];snapshot();
+    if(item.kind==='数据表'){DB.pool.push(item.data);DB.ui.view='pool';DB.ui.tableId=item.data.id;}
+    AUDIT('恢复删除',item.name);persist();renderAll();toast('已恢复');
+  },
+  purgeTrash(){if(!confirm('清空回收站？不可找回。'))return;snapshot();DB.trash=[];persist();renderAll();toast('回收站已清空');},
+
+  /* ===== 日志 B7 ===== */
+  clearLogs(){if(!confirm('清空操作日志？'))return;DB.logs=[];persist();renderAll();toast('已清空');},
+
+  /* ===== 插件 B5 ===== */
+  togglePlugin(id){const p=byId(DB.plugins,id);if(!p)return;p.on=!p.on;AUDIT('切换插件',p.name+' '+(p.on?'启用':'停用'));persist();renderAll();},
+
+  /* ===== 输出 A7 ===== */
+  exportCSV(tableId){
+    const t=byId(DB.pool,tableId)||curTable();if(!t)return toast('没有表','err');
+    const esc2=v=>{const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+    const csv='\ufeff'+[t.fields.map(f=>esc2(f.name)).join(','),...t.records.map(r=>t.fields.map(f=>esc2(r.cells[f.id])).join(','))].join('\r\n');
+    _download(t.name+'.csv',csv,'text/csv;charset=utf-8');AUDIT('导出CSV',t.name);toast('CSV 已下载，可直接用 Excel 打开');
+  },
+  exportReport(){
+    let md='# 数据分析报告\n\n生成时间：'+new Date().toLocaleString('zh-CN')+'\n\n';
+    md+=`## 概览\n\n- 数据表：${DB.pool.length} 张\n- 分析场景：${DB.scenarios.length} 个\n- 图表：${DB.charts.length} 个\n\n`;
+    DB.pool.forEach(t=>{
+      md+=`## ${t.name}\n\n| ${t.fields.map(f=>f.name).join(' | ')} |\n| ${t.fields.map(()=>'---').join(' | ')} |\n`;
+      t.records.slice(0,20).forEach(r=>{md+=`| ${t.fields.map(f=>String(r.cells[f.id]??'').replace(/\|/g,'\\|')).join(' | ')} |\n`;});
+      md+=`\n共 ${t.records.length} 行${t.records.length>20?'（报告仅列前 20 行）':''}。\n\n`;
+    });
+    DB.scenarios.forEach(s=>{
+      md+=`## 场景：${s.name}\n\n参数：${s.params.map(p=>p.name+'='+p.value).join('、')||'无'}\n\n`;
+      (s.pages||[]).forEach(p=>{
+        md+=`### 子页 ${p.name}\n\n`;
+        (p.calcFields||[]).filter(c=>!c.hidden).forEach(c=>{
+          const v=c.result;const preview=Array.isArray(v)?v.slice(0,6).map(x=>_num(x)).join(', '):String(v??'—');
+          md+=`- **${c.name}**：${preview}${Array.isArray(v)&&v.length>6?' …':''}\n`;
+        });
+      });
+      md+='\n';
+    });
+    _download('数据分析报告_'+new Date().toISOString().slice(0,10)+'.md',md,'text/markdown;charset=utf-8');
+    AUDIT('生成报告');toast('分析报告已下载');
+  },
+  setupWebhook(){
+    openModal('条件通知设置',
+      `<div class="field"><label>Webhook 网址（收消息的地址，如钉钉机器人）</label><input id="whUrl" value="${esc(DB.settings.webhook||'')}" placeholder="https://oapi.dingtalk.com/robot/send?..."></div>
+       <div class="field"><label>触发条件：某个结果列的值超过阈值</label>
+         <select id="whMode"><option value="off">不启用</option><option value="sum">结果列求和 &gt; 阈值</option><option value="any">任一值 &gt; 阈值</option></select></div>
+       <div class="field"><label>选择结果列</label><select id="whField"></select></div>
+       <div class="field"><label>阈值</label><input id="whThreshold" type="number" placeholder="如 10000"></div>
+       <div class="hint">满足条件时，用浏览器向该网址发一条消息。跨域受限时可能失败，会提示。</div>`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.saveWebhook()">保存</button>`);
+    const fs=[];DB.scenarios.forEach(s=>(s.pages||[]).forEach(p=>(p.calcFields||[]).forEach(c=>fs.push(`<option value="${s.id}|${p.id}|${c.id}">${esc(s.name)}/${esc(p.name)}/${esc(c.name)}</option>`))));
+    document.getElementById('whField').innerHTML=fs.join('')||'<option value="">暂无结果列</option>';
+  },
+  saveWebhook(){
+    DB.settings.webhook=document.getElementById('whUrl').value.trim();
+    DB.settings.webRule={mode:document.getElementById('whMode').value,target:document.getElementById('whField').value,threshold:_num(document.getElementById('whThreshold').value)};
+    AUDIT('设置通知',DB.settings.webRule.mode);persist();closeModal();renderAll();toast('通知设置已保存');
+  },
+  testWebhook(){
+    if(!DB.settings.webhook)return toast('先设置网址','err');
+    toast('正在发送测试消息…');
+    fetch(DB.settings.webhook,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({msgtype:'text',text:{content:'数据工作台测试通知：连接正常'}})})
+      .then(r=>toast(r.ok?'测试消息已发送 ✓':'发送失败，检查网址','ok')).catch(()=>toast('发送失败：可能是跨域限制','err'));
+  },
+  checkWebhook(){
+    const r=DB.settings.webRule;if(!r||r.mode==='off'||!DB.settings.webhook)return;
+    const [sid,pid,cid]=(r.target||'').split('|');
+    const s=byId(DB.scenarios,sid),p=s&&byId(s.pages,pid),c=p&&byId(p.calcFields,cid);
+    if(!c||c.result===undefined)return;
+    const vals=Array.isArray(c.result)?c.result:[c.result];
+    const hit=r.mode==='sum'?(vals.reduce((a,b)=>a+_num(b),0)>r.threshold):vals.some(v=>_num(v)>r.threshold);
+    if(hit){
+      const msg=`⚠️ 数据工作台告警：结果列「${c.name}」${r.mode==='sum'?'总和':'存在值'}超过阈值 ${r.threshold}`;
+      fetch(DB.settings.webhook,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({msgtype:'text',text:{content:msg}})}).catch(()=>{});
+      AUDIT('触发通知',c.name);
+    }
+  },
+
+  /* ===== 场景 A9.6 / 参数 A8 ===== */
+  copyScenario(){
+    const s=curScenario();if(!s)return;
+    snapshot();const ns=_deep(s);ns.id=uid('sc');ns.name=s.name+'（副本）';
+    (ns.pages||[]).forEach(p=>p.id=uid('pg'));
+    DB.scenarios.push(ns);DB.ui.scenarioId=ns.id;DB.ui.pageId=ns.pages[0]?.id;
+    AUDIT('复制场景',s.name);persist();renderAll();toast('场景已复制');
+  },
+  setParamCategory(id,val){const s=curScenario(),p=byId(s.params,id);if(!p)return;p.category=val;persist();renderAll();},
+  paramHistory(id){
+    const s=curScenario(),p=byId(s.params,id);if(!p)return;
+    openModal('参数变更记录 · '+p.name,
+      p.history.length?p.history.map(h=>`<div class="log-item"><span class="tm">${_fmtTime(h.tm)}</span>${esc(h.from)} → ${esc(h.to)}</div>`).join('')
+      :'<div class="hint">还没有变更记录。</div>',
+      `<button class="btn primary" onclick="App.closeModal()">关闭</button>`);
+  },
+  paramImpact(id){
+    const s=curScenario();let n=0;const names=[];
+    (s.pages||[]).forEach(p=>(p.nodes||[]).forEach(node=>{if(node.type==='param'&&node.paramId===id){n++;const out=(p.calcFields||[]).filter(c=>c.nodeId===node.id).map(c=>c.name);names.push(...out);}}));
+    return {n,names:_unique(names)};
+  }
+});
+
+window._DW_EXT2={runAllCalcs:null};
+})();
+/* ==================================================================
+   扩展包（二）：节点增强 / 导入增强 / 字段元数据 / 排序筛选 / 路由覆盖
+   ================================================================== */
+(function(){
+'use strict';
+const _D=window._DW_EXT;
+const {AUDIT,_download,_fmtTime,_num,_deep}=_D;
+
+/* ===== 覆盖计算引擎：加 max/min/count + 缓存 + 错误定位 ===== */
+window.evalNode=function evalNode(node,page,scenario,memo){
+  if(memo[node.id]!==undefined)return memo[node.id];
+  let out=0;
+  try{
+    if(node.type==='column'){
+      if(node.tableId==='@'){
+        const n=pageRowCount(page);out=[];
+        for(let i=0;i<n;i++)out.push(_num(pageCellValue(page,node.fieldId,i)));
+      }else{
+        const t=byId(DB.pool,node.tableId);
+        if(t)out=t.records.map(r=>_num(r.cells[node.fieldId]));
+      }
+    }else if(node.type==='param'){
+      const p=byId(scenario.params,node.paramId);out=p?_num(p.value):0;
+    }else if(node.type==='const'){
+      out=_num(node.value);
+    }else if(node.type==='op'){
+      const ins=(page.links||[]).filter(l=>l.to===node.id).sort((a,b)=>a.port-b.port);
+      const vals=ins.map(l=>{const src=byId(page.nodes,l.from);return src?evalNode(src,page,scenario,memo):0;});
+      const op=node.op;
+      if(['sum','avg','max','min','count'].includes(op)){
+        // 聚合节点：收集所有输入端口的值，展平后计算
+        const flat=[];vals.forEach(v=>{if(Array.isArray(v))v.forEach(x=>flat.push(_num(x)));else if(v!==undefined&&v!==null)flat.push(_num(v));});
+        const total=flat.reduce((a,b)=>a+b,0);
+        out=op==='sum'?total:op==='avg'?(flat.length?total/flat.length:0):op==='max'?(flat.length?Math.max(...flat):0):op==='min'?(flat.length?Math.min(...flat):0):flat.length;
+      }
+      else{out=broadcast(vals[0],vals[1],op);}
+    }
+    node._err=null;
+  }catch(e){node._err=e.message;out=0;}
+  memo[node.id]=out;return out;
+};
+window.runNodes=function runNodes(page,scenario){
+  // 计算缓存：数据/节点没变就不重算（B4.3）
+  if(DB.settings.calcCache){
+    const key=JSON.stringify([page.nodes,page.links,(page.calcFields||[]).map(c=>c.nodeId),scenario.params,DB.pool.map(t=>t.records.length)]);
+    if(page._cacheKey===key&&page._cached)return;
+    page._cacheKey=key;page._cached=true;
+  }
+  (page.calcFields||[]).forEach(cf=>{const n=byId(page.nodes,cf.nodeId);if(n)cf.result=evalNode(n,page,scenario,{});});
+  (page.nodes||[]).forEach(n=>{try{n._val=evalNode(n,page,scenario,{});}catch(e){n._val='ERR';n._err=e.message;}});
+};
+// 让所有页面的结果联动重算（清洗/编辑数据后调用）
+window.runAllCalcs=function runAllCalcs(){
+  DB.scenarios.forEach(s=>(s.pages||[]).forEach(p=>{p._cached=false;runNodes(p,s);}));
+};
+
+/* ===== 覆盖节点编辑器：加 max/min/count、本子页列、缩放、公式、折叠 ===== */
+window.renderNodeEditor=function renderNodeEditor(p,s){
+  const nodeColor={column:'#6d8cff',param:'#3ddc97',const:'#ffb84d',op:'#9b6dff'};
+  const nodeName={column:'📊 列',param:'⚙️ 参数',const:'🔢 数值',op:'➗ 运算'};
+  const ops=[['add','＋ 加'],['sub','－ 减'],['mul','× 乘'],['div','÷ 除'],['sum','Σ 求和'],['avg','∅ 平均'],['max','↑ 最大'],['min','↓ 最小'],['count','# 计数']];
+  const scale=p._zoom||1;
+  let nodesHtml=(p.nodes||[]).map(n=>{
+    const c=nodeColor[n.type];let body='';
+    if(n.type==='column'){
+      const src=pageSource(p);const local=[];
+      if(src)src.fields.forEach(f=>local.push(`<option value="@|${f.id}" ${n.tableId==='@'&&n.fieldId===f.id?'selected':''}>${esc((p.fieldOverrides||{})[f.id]?.name||f.name)}（本页）</option>`));
+      (p.extraFields||[]).forEach(f=>local.push(`<option value="@|${f.id}" ${n.tableId==='@'&&n.fieldId===f.id?'selected':''}>${esc(f.name)}（本页）</option>`));
+      const opts=DB.pool.map(t=>`<optgroup label="${esc(t.name)}">${t.fields.map(f=>`<option value="${t.id}|${f.id}" ${t.id===n.tableId&&f.id===n.fieldId?'selected':''}>${esc(f.name)}</option>`).join('')}</optgroup>`).join('');
+      body=`<select onchange="App.nodeColumn(this.value,'${n.id}')"><option value="">选择列…</option>${local.length?`<optgroup label="本子页">${local.join('')}</optgroup>`:''}${opts}</select>`;
+    }else if(n.type==='param'){
+      body=`<select onchange="App.nodeParam(this.value,'${n.id}')"><option value="">选择参数…</option>${s.params.map(x=>`<option value="${x.id}" ${x.id===n.paramId?'selected':''}>${esc(x.name)} = ${esc(x.value)}</option>`).join('')}</select>`;
+    }else if(n.type==='const'){
+      body=`<input type="number" step="any" value="${esc(n.value)}" onchange="App.nodeConst(this.value,'${n.id}')" placeholder="数值">`;
+    }else if(n.type==='op'){
+      body=`<select onchange="App.nodeOp(this.value,'${n.id}')">${ops.map(o=>`<option value="${o[0]}" ${o[0]===n.op?'selected':''}>${o[1]}</option>`).join('')}</select>
+        <div class="node-inputs-label">左侧两个端口接输入 ${['sum','avg','max','min','count'].includes(n.op)?'(1个)':'(2个)'}</div>`;
+    }
+    const hasIn=(n.type==='op');
+    const val=n._val!==undefined?(Array.isArray(n._val)?'['+n._val.slice(0,4).map(x=>Math.round(_num(x)*100)/100).join(', ')+(n._val.length>4?'…':'')+']':(typeof n._val==='number'?Math.round(n._val*100)/100:n._val)):'—';
+    const err=n._err?`<div style="color:#ff8a8a;font-size:10px;margin-top:3px">⚠ ${esc(n._err)}</div>`:'';
+    return `<div class="node ${n._sel?'selected':''} ${n._err?'node-err':''}" id="node_${n.id}" style="left:${n.x}px;top:${n.y}px" onmousedown="App.nodeDragStart(event,'${n.id}')">
+      <div class="node-head" style="background:${c}22;color:${c}">${nodeName[n.type]}<span class="xh" onclick="event.stopPropagation();App.delNode('${n.id}')" title="删除">×</span></div>
+      <div class="node-body">${body}<div class="node-val">= ${val}</div>${err}</div>
+      ${hasIn?`<div class="port in top-in" data-node="${n.id}" data-port="0" title="输入1"></div><div class="port in" style="bottom:16px;top:auto" data-node="${n.id}" data-port="1" title="输入2"></div>`:''}
+      <div class="port out" data-node="${n.id}" data-port="out" title="输出"></div>
+    </div>`;
+  }).join('');
+  const formula=App.buildFormula?App.buildFormula(p):'';
+  return `<div class="card" style="padding:14px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+      <span style="font-size:12px;color:var(--txt2);font-weight:600">添加节点：</span>
+      <button class="btn sm" onclick="App.addNode('column')">📊 列</button>
+      <button class="btn sm" onclick="App.addNode('param')">⚙️ 参数</button>
+      <button class="btn sm" onclick="App.addNode('const')">🔢 数值</button>
+      <button class="btn sm" onclick="App.addNode('op')">➗ 运算</button>
+      <span style="flex:1"></span>
+      <button class="btn sm" onclick="App.zoomCanvas(-0.1)" title="缩小">−</button>
+      <span style="font-size:11px;color:var(--txt3)">${Math.round(scale*100)}%</span>
+      <button class="btn sm" onclick="App.zoomCanvas(0.1)" title="放大">＋</button>
+      <button class="btn sm" onclick="App.autoArrange()">⌗ 排列</button>
+      <button class="btn primary sm" onclick="App.runCalc()">▶ 运行计算</button>
+      <button class="btn sm" onclick="App.toggleMode()">📄 看结果表</button>
+      <button class="btn sm" onclick="App.clearNodes()">清空</button>
+    </div>
+    <div class="hint" style="margin-bottom:10px">从节点右侧圆点拖到另一个节点左侧圆点连线。<b style="color:var(--ok)">点"运行计算"会自动把每个运算节点的结果变成表格里的列，并切回表格。</b></div>
+    <div class="node-canvas" id="nodeCanvas">
+      <svg class="node-svg" id="nodeSvg"></svg>
+      <div style="transform:scale(${scale});transform-origin:0 0;width:100%;height:100%">${nodesHtml}</div>
+    </div>
+    ${formula?`<div class="filter-bar" style="margin-top:10px"><span style="font-size:11px;color:var(--txt3)">自动生成公式：</span><code style="color:var(--accent);font-size:12px">${esc(formula)}</code><button class="btn sm" onclick="App.showLineage()">🔗 数据血缘</button><button class="btn sm" onclick="App.editFormula()">✎ 手改</button></div>`:''}
+  </div>`;
+};
+
+Object.assign(App,{
+  zoomCanvas(d){
+    const p=curPage();if(!p)return;p._zoom=Math.max(0.5,Math.min(1.8,(p._zoom||1)+d));
+    renderAll();toast('画布缩放 '+Math.round(p._zoom*100)+'%');
+  },
+  autoArrange(){
+    const p=curPage();if(!p)return;snapshot();
+    const cols={};p.nodes.forEach(n=>{const lv=n.type==='op'?1:0;cols[lv]=(cols[lv]||0);n.x=40+lv*280;n.y=40+cols[lv]*150;cols[lv]++;});
+    persist();renderAll();toast('已自动排列');
+  },
+  buildFormula(p){
+    const outs=(p.calcFields||[]).filter(c=>!c.hidden).map(c=>{
+      const n=byId(p.nodes,c.nodeId);if(!n)return '';
+      const ins=(p.links||[]).filter(l=>l.to===n.id).sort((a,b)=>a.port-b.port);
+      const args=ins.map(l=>{const s=byId(p.nodes,l.from);return s?nodeLabel(s):'?';});
+      const sym={add:'+',sub:'-',mul:'×',div:'÷',sum:'Σ',avg:'AVG',max:'MAX',min:'MIN',count:'COUNT'}[n.op]||n.op;
+      return `${c.name} = ${args.length?(args[0]+' '+sym+' '+(args[1]||'')):sym}`;
+    }).filter(Boolean);
+    return outs.join('   |   ');
+  },
+  showLineage(){
+    const p=curPage();if(!p)return;
+    const lines=(p.calcFields||[]).filter(c=>!c.hidden).map(c=>{
+      const n=byId(p.nodes,c.nodeId);if(!n)return '';
+      const ins=(p.links||[]).filter(l=>l.to===n.id);
+      const srcs=ins.map(l=>{const s=byId(p.nodes,l.from);return s?nodeLabel(s):'?';});
+      return `<div class="log-item"><b>${esc(c.name)}</b> ← 运算 ${esc(n.op)} ← ${srcs.map(esc).join('、')||'无输入'}</div>`;
+    }).filter(Boolean).join('');
+    openModal('数据血缘 · '+(p.name||''),lines||'<div class="hint">还没有结果列。</div>',
+      `<button class="btn primary" onclick="App.closeModal()">关闭</button>`);
+  },
+  editFormula(){
+    const p=curPage();if(!p)return;
+    openModal('查看/手改公式',
+      `<div class="desc">公式由节点连线自动生成。这里可查看；要改计算逻辑，请直接改节点的连线或运算类型。</div>
+       <div class="field"><label>当前公式</label><textarea id="fmlText" rows="4" style="width:100%">${esc(App.buildFormula(p))}</textarea></div>`,
+      `<button class="btn" onclick="App.closeModal()">关闭</button><button class="btn primary" onclick="App.saveFormulaNote()">存为备注</button>`);
+  },
+  saveFormulaNote(){const p=curPage();p.formulaNote=document.getElementById('fmlText').value;AUDIT('手改公式备注',p.name);persist();closeModal();toast('已存为备注');},
+
+  /* ===== 导入增强 A1 ===== */
+  openImport(){
+    openModal('导入数据到数据池',
+      `<div class="field"><label>表格名称（可留空，用文件名）</label><input id="impName" placeholder="如：2025年销售数据"></div>
+       <div class="field"><label>选择文件（可多选 CSV / JSON / TSV）</label>
+         <input type="file" id="impFiles" multiple accept=".csv,.json,.tsv,.txt" style="padding:8px">
+       </div>
+       <div class="field"><label>编码</label><select id="impEnc"><option value="utf-8">UTF-8（默认）</option><option value="gbk">GBK（中文旧文件）</option></select></div>
+       <div class="field"><label><input type="checkbox" id="impHeader" checked style="width:auto;margin-right:6px">第一行是表头</label></div>
+       <div class="field"><label>重复数据策略（D2）</label><select id="impDup"><option value="append">追加全部</option><option value="skip">按主键跳过重复</option><option value="replace">同表覆盖</option></select></div>
+       <div id="impPreview" class="hint">可一次选多个同结构文件，会自动合并成一张表。Excel 请先另存为 CSV。</div>
+       <input type="hidden" id="impData" value="">`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.doImport()">导入</button>`);
+    document.getElementById('impFiles').addEventListener('change',e=>App.handleFiles(e.target.files));
+  },
+  handleFiles(files){
+    if(!files||!files.length)return;
+    const enc=document.getElementById('impEnc').value;
+    const hasHead=document.getElementById('impHeader').checked;
+    // 逐个读取文件内容
+    const results=[];let i=0;
+    const next=()=>{
+      if(i>=files.length){
+        let all=[],head=null,headFromJSON=false;
+        results.forEach(res=>{
+          let rows;
+          if(res.name.toLowerCase().endsWith('.json')){
+            try{const j=JSON.parse(res.text);const arr=Array.isArray(j)?j:(j.data||[]);
+              head=Object.keys(arr[0]||{});rows=[head,...arr.map(o=>head.map(k=>o[k]??''))];headFromJSON=true;
+            }catch(e){rows=[];}
+          }else{
+            rows=parseCSV(decodeText(res.buf,enc));
+          }
+          if(hasHead){if(!head)head=rows[0];rows=rows.slice(1);}
+          else{if(!head)head=rows[0].map((_,i)=>'列'+(i+1));}
+          all=all.concat(rows.filter(r=>r.some(c=>String(c).trim()!=='')));
+        });
+        document.getElementById('impData').value=JSON.stringify({head:head||[],data:all,dup:document.getElementById('impDup').value});
+        if(!document.getElementById('impName').value)document.getElementById('impName').placeholder=files[0].name.replace(/\.[^.]+$/,'')+(files.length>1?' 等'+files.length+'个文件':'');
+        document.getElementById('impPreview').innerHTML=`<b style="color:var(--ok)">✓ 已读取 ${all.length} 行，${(head||[]).length} 列（${files.length} 个文件合并）</b><br>表头：${(head||[]).map(esc).join(' | ')}`;
+        return;
+      }
+      const f=files[i++];const r=new FileReader();
+      if(f.name.toLowerCase().endsWith('.json')){
+        r.onload=()=>{results.push({name:f.name,text:r.result});next();};r.readAsText(f,'utf-8');
+      }else{
+        r.onload=()=>{results.push({name:f.name,buf:r.result});next();};r.readAsArrayBuffer(f);
+      }
+    };
+    next();
+  },
+  doImport(){
+    const raw=document.getElementById('impData').value;
+    if(!raw)return toast('请先选择文件','err');
+    const {head,data,dup}=JSON.parse(raw);
+    const name=document.getElementById('impName').value.trim()||document.getElementById('impName').placeholder||'导入的表格';
+    snapshot();
+    const fields=head.map((h,i)=>({id:'f'+i,name:(h||'').trim()||('列'+(i+1)),type:'text'}));
+    fields.forEach(f=>{const idx=head.indexOf(f.name);const allNum=data.length&&data.every(r=>String(r[idx]??'').trim()!==''&&!isNaN(Number(r[idx])));if(allNum)f.type='number';});
+    let records=data.map(row=>({id:uid('r'),cells:Object.fromEntries(fields.map((f,i)=>[f.id,row[i]!==undefined?row[i]:'']))}));
+    // 去重策略（D2）
+    if(dup==='skip'){
+      const key=fields[0]?.id;const seen=new Set();
+      records=records.filter(r=>{const k=String(r.cells[key]);if(seen.has(k))return false;seen.add(k);return true;});
+    }
+    let t;
+    if(dup==='replace'&&DB.pool.length){
+      t=DB.pool[0];t.fields=fields;t.records=records;t.name=name;
+    }else{
+      t={id:uid('t'),name,emoji:'📋',fields,records,_source:{file:name,at:Date.now()}};DB.pool.push(t);
+    }
+    DB.ui.view='pool';DB.ui.tableId=t.id;
+    runAllCalcs();AUDIT('导入数据',name+' '+records.length+'行');
+    persist();closeModal();renderAll();toast(`已导入「${name}」${records.length} 行`);
+  },
+
+  /* ===== 字段元数据 D4 / 排序筛选分组 A4.6 ===== */
+  fieldMeta(fid){
+    const t=curTable()||byId(DB.pool,DB.ui.tableId);if(!t)return;
+    const f=byId(t.fields,fid);if(!f)return;
+    const m=t._meta=t._meta||{};const cur=m[fid]||{};
+    openModal('字段信息 · '+f.name,
+      `<div class="field"><label>单位</label><input id="fmUnit" value="${esc(cur.unit||'')}" placeholder="如：元 / 件 / %"></div>
+       <div class="field"><label>含义说明</label><input id="fmDesc" value="${esc(cur.desc||'')}" placeholder="这个字段代表什么"></div>
+       <div class="field"><label>数据来源</label><input id="fmSrc" value="${esc(cur.src||'')}" placeholder="如：2025销售表 / 手工录入"></div>
+       <div class="hint">元数据随备份一起导出，半年后也能看懂字段含义。</div>`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.saveFieldMeta('${fid}')">保存</button>`);
+  },
+  saveFieldMeta(fid){
+    const t=curTable()||byId(DB.pool,DB.ui.tableId);t._meta=t._meta||{};
+    t._meta[fid]={unit:document.getElementById('fmUnit').value,desc:document.getElementById('fmDesc').value,src:document.getElementById('fmSrc').value};
+    AUDIT('编辑字段元数据');persist();closeModal();renderAll();toast('已保存');
+  },
+  setSort(){
+    const p=curPage();if(!p)return;
+    const opts=allLocalFields(p).map(f=>`<option value="${f.id}" ${p.sort&&p.sort.fid===f.id?'selected':''}>${esc(f.name)}</option>`).join('');
+    openModal('排序',
+      `<div class="field"><label>按字段排序</label><select id="sortF"><option value="">不排序</option>${opts}</select></div>
+       <div class="field"><label>方向</label><select id="sortDir"><option value="asc">升序 ↑</option><option value="desc">降序 ↓</option></select></div>`,
+      `<button class="btn" onclick="App.clearSort()">清除</button><button class="btn primary" onclick="App.saveSort()">应用</button>`);
+  },
+  saveSort(){const p=curPage(),fid=document.getElementById('sortF').value;p.sort=fid?{fid,dir:document.getElementById('sortDir').value}:null;persist();closeModal();renderAll();toast('已排序');},
+  clearSort(){const p=curPage();p.sort=null;persist();closeModal();renderAll();},
+  setFilter(){
+    const p=curPage();if(!p)return;
+    const opts=allLocalFields(p).map(f=>`<option value="${f.id}" ${p.filter&&p.filter.fid===f.id?'selected':''}>${esc(f.name)}</option>`).join('');
+    openModal('筛选',
+      `<div class="field"><label>字段</label><select id="filterF"><option value="">不筛选</option>${opts}</select></div>
+       <div class="field"><label>包含文字 / 数值 ≥</label><input id="filterV" value="${esc(p.filter?v:'')}" placeholder="输入关键词"></div>`,
+      `<button class="btn" onclick="App.clearFilter()">清除</button><button class="btn primary" onclick="App.saveFilter()">应用</button>`);
+  },
+  saveFilter(){const p=curPage(),fid=document.getElementById('filterF').value,v=document.getElementById('filterV').value;p.filter=fid?{fid,v}:null;persist();closeModal();renderAll();toast('已筛选');},
+  clearFilter(){const p=curPage();p.filter=null;persist();closeModal();renderAll();},
+  setGroup(){
+    const p=curPage();if(!p)return;
+    const opts=allLocalFields(p).map(f=>`<option value="${f.id}" ${p.group===f.id?'selected':''}>${esc(f.name)}</option>`).join('');
+    openModal('分组',
+      `<div class="field"><label>按字段分组（相同值排在一起）</label><select id="groupF"><option value="">不分组</option>${opts}</select></div>`,
+      `<button class="btn" onclick="App.clearGroup()">清除</button><button class="btn primary" onclick="App.saveGroup()">应用</button>`);
+  },
+  saveGroup(){const p=curPage();p.group=document.getElementById('groupF').value||null;persist();closeModal();renderAll();toast('已分组');},
+  clearGroup(){const p=curPage();p.group=null;persist();closeModal();renderAll();}
+});
+
+/* 工具：本子页所有字段 */
+function allLocalFields(p){
+  const src=pageSource(p);const arr=[];
+  if(src)src.fields.forEach(f=>arr.push({id:f.id,name:(p.fieldOverrides||{})[f.id]?.name||f.name,type:f.type}));
+  (p.extraFields||[]).forEach(f=>arr.push(f));
+  return arr;
+}
+function decodeText(buf,enc){
+  try{return new TextDecoder(enc).decode(buf);}catch(e){return new TextDecoder('utf-8').decode(buf);}
+}
+function nodeLabel(n){
+  if(n.type==='column'){
+    if(n.tableId==='@')return '本页.'+((window._DW_EXT&&byId(DB.pool,n.tableId))?'列':n.fieldId.slice(-4));
+    const t=byId(DB.pool,n.tableId),f=t&&byId(t.fields,n.fieldId);return (t?t.name:'?')+'.'+(f?f.name:'?');
+  }
+  if(n.type==='param'){const s=curScenario(),p=s&&byId(s.params,n.paramId);return '参数.'+(p?p.name:'?');}
+  if(n.type==='const')return '值'+n.value;
+  return n.op||'?';
+}
+
+/* ===== 覆盖渲染路由：接入所有新视图 ===== */
+window.renderWS=function renderWS(){
+  const v=DB.ui.view;
+  if(v==='pool')renderPool();
+  else if(v==='params')renderParams();
+  else if(v==='clean')_D.renderClean();
+  else if(v==='charts')_D.renderCharts();
+  else if(v==='search')_D.renderSearch();
+  else if(v==='backup')_D.renderBackup();
+  else if(v==='logs')_D.renderLogs();
+  else if(v==='plugins')_D.renderPlugins();
+  else renderScenario();
+};
+window.renderSidebar=function renderSidebar(){
+  const v=DB.ui.view,s=curScenario();
+  let html=`<div class="side-title">工作台</div>
+    <div class="nav-item ${v==='pool'?'active':''}" onclick="App.goPool()"><span class="ic">🗄️</span>数据池<span class="badge">${DB.pool.length}</span></div>
+    <div class="nav-item ${v==='clean'?'active':''}" onclick="App.goClean()"><span class="ic">🧹</span>数据清洗</div>
+    <div class="nav-item ${v==='charts'?'active':''}" onclick="App.goCharts()"><span class="ic">📈</span>图表视图<span class="badge">${DB.charts.length}</span></div>
+    <div class="nav-item ${v==='params'?'active':''}" onclick="App.goParams()"><span class="ic">⚙️</span>参数中心<span class="badge">${s?s.params.length:0}</span></div>
+    <div class="nav-item ${v==='search'?'active':''}" onclick="App.goSearch()"><span class="ic">🔍</span>全局搜索</div>
+    <div class="side-sep"></div>
+    <div class="side-title">当前场景 · ${esc(s?s.name:'')}</div>`;
+  if(s){
+    html+=s.pages.map(p=>`<div class="nav-item ${v==='scenario'&&p.id===DB.ui.pageId?'active':''}" onclick="App.switchPage('${p.id}')"><span class="ic">📄</span>${esc(p.name)}</div>`).join('');
+    html+=`<div class="nav-item" onclick="App.newPage()"><span class="ic">＋</span>新建子页</div>`;
+  }
+  html+=`<div class="side-sep"></div>
+    <div class="nav-item" onclick="App.copyScenario()"><span class="ic">⧉</span>复制当前场景</div>
+    <div class="nav-item" onclick="App.exportReport()"><span class="ic">📄</span>生成报告</div>
+    <div class="nav-item" onclick="App.setupWebhook()"><span class="ic">🔔</span>通知设置</div>
+    <div class="side-sep"></div>
+    <div class="nav-item ${v==='backup'?'active':''}" onclick="App.goBackup()"><span class="ic">🛡️</span>备份中心</div>
+    <div class="nav-item ${v==='logs'?'active':''}" onclick="App.goLogs()"><span class="ic">📜</span>操作日志</div>
+    <div class="nav-item ${v==='plugins'?'active':''}" onclick="App.goPlugins()"><span class="ic">🧩</span>插件管理</div>
+    <div class="nav-item" onclick="App.undo()"><span class="ic">↶</span>撤销</div>
+    <div class="nav-item" onclick="App.redo()"><span class="ic">↷</span>重做</div>
+    <div class="nav-item" onclick="App.toggleSound()"><span class="ic">🔊</span>${soundOn?'音效：开':'音效：关'}</div>
+    <div class="side-foot">数据存于本机 · 可随时导出备份<br>引用用 ID · 改名不错乱</div>`;
+  document.getElementById('sidebar').innerHTML=html;
+};
+
+/* ===== 覆盖导出JSON：带版本与日志 ===== */
+App.exportJSON=function(){
+  const out=_deep(DB);out.meta=out.meta||{};out.meta.exportedAt=new Date().toISOString();out.meta.app='数据工作台';
+  _download('数据工作台备份_'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(out,null,2),'application/json');
+  AUDIT('导出备份');toast('备份已下载');
+};
+
+/* ===== 初始化：重跑计算 + 渲染 ===== */
+DB=window._DW_EXT.upgradeDB(DB);
+runAllCalcs();
+renderAll();
+AUDIT('打开软件');
+persist();
+})();
+
+</script>
+</body>
+</html>
