@@ -1947,35 +1947,6 @@ window.renderWS=function renderWS(){
   else if(v==='plugins')_D.renderPlugins();
   else renderScenario();
 };
-/* [历史版本 v2 —— 已被后面同名定义覆盖，改动不会生效，仅留作参考] */
-window.renderSidebar=function renderSidebar(){
-  const v=DB.ui.view,s=curScenario();
-  let html=`<div class="side-title">工作台</div>
-    <div class="nav-item ${v==='pool'?'active':''}" onclick="App.goPool()"><span class="ic">🗄️</span>数据池<span class="badge">${DB.pool.length}</span></div>
-    <div class="nav-item ${v==='clean'?'active':''}" onclick="App.goClean()"><span class="ic">🧹</span>数据清洗</div>
-    <div class="nav-item ${v==='charts'?'active':''}" onclick="App.goCharts()"><span class="ic">📈</span>图表视图<span class="badge">${DB.charts.length}</span></div>
-    <div class="nav-item ${v==='params'?'active':''}" onclick="App.goParams()"><span class="ic">⚙️</span>参数中心<span class="badge">${s?s.params.length:0}</span></div>
-    <div class="nav-item ${v==='search'?'active':''}" onclick="App.goSearch()"><span class="ic">🔍</span>全局搜索</div>
-    <div class="side-sep"></div>
-    <div class="side-title">当前场景 · ${esc(s?s.name:'')}</div>`;
-  if(s){
-    html+=s.pages.map(p=>`<div class="nav-item ${v==='scenario'&&p.id===DB.ui.pageId?'active':''}" onclick="App.switchPage('${p.id}')"><span class="ic">📄</span>${esc(p.name)}</div>`).join('');
-    html+=`<div class="nav-item" onclick="App.newPage()"><span class="ic">＋</span>新建Sheet</div>`;
-  }
-  html+=`<div class="side-sep"></div>
-    <div class="nav-item" onclick="App.copyScenario()"><span class="ic">⧉</span>复制当前场景</div>
-    <div class="nav-item" onclick="App.exportReport()"><span class="ic">📄</span>生成报告</div>
-    <div class="nav-item" onclick="App.setupWebhook()"><span class="ic">🔔</span>通知设置</div>
-    <div class="side-sep"></div>
-    <div class="nav-item ${v==='backup'?'active':''}" onclick="App.goBackup()"><span class="ic">🛡️</span>备份中心</div>
-    <div class="nav-item ${v==='logs'?'active':''}" onclick="App.goLogs()"><span class="ic">📜</span>操作日志</div>
-    <div class="nav-item ${v==='plugins'?'active':''}" onclick="App.goPlugins()"><span class="ic">🧩</span>插件管理</div>
-    <div class="nav-item" onclick="App.undo()"><span class="ic">↶</span>撤销</div>
-    <div class="nav-item" onclick="App.redo()"><span class="ic">↷</span>重做</div>
-    <div class="nav-item" onclick="App.toggleSound()"><span class="ic">🔊</span>${soundOn?'音效：开':'音效：关'}</div>
-    <div class="side-foot">数据存于本机 · 可随时导出备份<br>引用用 ID · 改名不错乱</div>`;
-  document.getElementById('sidebar').innerHTML=html;
-};
 
 /* ===== 覆盖导出JSON：带版本与日志 ===== */
 App.exportJSON=function(){
@@ -2033,13 +2004,6 @@ persist();
     if(/\.(tsv|tab)$/i.test(name))t=t.split('\t').join(',');
     const all=parseCSV(t);
     return [{sheet:'',head:all[0]||[],rows:all.slice(1)}];
-  }
-  function tableFrom(name,head,rows){
-    // 数字列推断
-    const types=head.map((_,i)=>rows.length&&rows.every(r=>String(r[i]??'').trim()!==''&&!isNaN(Number(r[i])))?'number':'text');
-    const fields=head.map((h,i)=>({id:'f'+i,name:(h||'').trim()||('列'+(i+1)),type:types[i]}));
-    const records=rows.map(row=>({id:uid('r'),cells:Object.fromEntries(fields.map((f,i)=>[f.id,row[i]!==undefined?row[i]:'']))}));
-    return {id:uid('t'),name,emoji:'📁',fields,records};
   }
   // 同步一张表：同名表→按列名复用字段ID 覆盖数据；否则新建
   function upsertTable(name,head,rows){
@@ -2291,18 +2255,8 @@ persist();
   }
 
   /* ---------- 覆盖渲染路由：加入 sync 视图与侧栏入口 ---------- */
-  const _prevWS=window.renderWS,_prevSide=window.renderSidebar;
+  const _prevWS=window.renderWS;
   window.renderWS=function(){if(DB.ui.view==='sync')return renderSync();return _prevWS&&_prevWS();};
-/* [历史版本 v3 —— 已被后面同名定义覆盖，改动不会生效，仅留作参考] */
-  window.renderSidebar=function(){
-    if(_prevSide)_prevSide();
-    const el=document.getElementById('sidebar');if(!el)return;
-    const v=DB.ui.view;
-    const nav=`<div class="nav-item ${v==='sync'?'active':''}" onclick="App.goSync()"><span class="ic">${FICON}</span>数据源${S.maps&&S.maps.length?`<span class="badge">${S.maps.length}</span>`:''}</div>`;
-    // 插到"数据池"条目之后
-    const poolItem=Array.from(el.querySelectorAll('.nav-item')).find(n=>n.textContent.includes('数据池'));
-    if(poolItem)poolItem.insertAdjacentHTML('afterend',nav);else el.insertAdjacentHTML('afterbegin',nav);
-  };
 
   /* ---------- App 方法 ---------- */
   App.goSync=function(){DB.ui.view='sync';persist();renderAll();};
@@ -3355,52 +3309,6 @@ persist();
   };
   window.findTable=function(id){return byId(DB.pool,id)||byId((DB.cleanResult&&DB.cleanResult.tables)||[],id);};
 
-  /* ==================== 5) 侧栏重排 ==================== */
-  const FS=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;vertical-align:-2px"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
-  const nav=(view,fn,ic,label,badge)=>`<div class="nav-item ${view&&DB.ui.view===view?'active':''}" onclick="App.${fn}()"><span class="ic">${ic}</span>${label}${badge!==undefined&&badge!==''?`<span class="badge">${badge}</span>`:''}</div>`;
-/* [历史版本 v4 —— 已被后面同名定义覆盖，改动不会生效，仅留作参考] */
-  window.renderSidebar=function(){
-    const v=DB.ui.view,s=curScenario();
-    let syncBadge='';try{const ss=JSON.parse(localStorage.getItem('dw_folder_sync_v1')||'{}');if(ss.maps&&ss.maps.length)syncBadge=ss.maps.length;}catch(e){}
-    let html=`<div class="side-title">工作台</div>`;
-    // 1 全局搜索
-    html+=nav('search','goSearch','🔍','全局搜索');
-    // 2 数据源
-    html+=`<div class="nav-item ${v==='sync'?'active':''}" onclick="App.goSync()"><span class="ic">${FS}</span>数据源${syncBadge?`<span class="badge">${syncBadge}</span>`:''}</div>`;
-    // 3 数据池
-    html+=nav('pool','goPool','🗄️','数据池',DB.pool.length);
-    // 4 数据清洗
-    html+=nav('clean','goClean','🧹','数据清洗');
-    // 4.5 清洗结果（统一取数源）
-    html+=nav('cleanResult','goCleanResult','🧼','清洗结果',(DB.cleanResult&&DB.cleanResult.tables||[]).length);
-    // 5 参数中心
-    html+=nav('params','goParams','⚙️','参数中心',s?s.params.length:0);
-    // 6 图表视图
-    html+=nav('charts','goCharts','📈','图表视图',DB.charts.length);
-    // 7 分析页
-    html+=nav('analysis','goAnalysis','📊','数字分析');
-    // 8 场景区：当前项目标题下，先放「＋新建Sheet」(各页列表上侧)，再列页；区底放「＋新建项目」
-    html+=`<div class="side-sep"></div><div class="side-title">当前场景 · ${esc(s?s.name:'')}</div>`;
-    if(s){
-      html+=`<div class="nav-item" onclick="App.newPage()"><span class="ic">＋</span>新建Sheet</div>`;
-      html+=s.pages.map(p=>`<div class="nav-item ${v==='scenario'&&p.id===DB.ui.pageId?'active':''}" onclick="App.switchPage('${p.id}')"><span class="ic">📄</span>${esc(p.name)}</div>`).join('');
-    }
-    html+=`<div class="nav-item add" onclick="App.newScenario()"><span class="ic">＋</span>新建项目</div>`;
-    // 9 辅助项
-    html+=`<div class="side-sep"></div>`;
-    html+=`<div class="nav-item" onclick="App.copyScenario()"><span class="ic">⧉</span>复制当前场景</div>`;
-    html+=`<div class="nav-item" onclick="App.exportReport()"><span class="ic">📄</span>生成报告</div>`;
-    html+=`<div class="nav-item" onclick="App.setupWebhook()"><span class="ic">🔔</span>通知设置</div>`;
-    html+=`<div class="side-sep"></div>`;
-    html+=nav('backup','goBackup','🛡️','备份中心');
-    html+=nav('logs','goLogs','📜','操作日志');
-    html+=nav('plugins','goPlugins','🧩','插件管理');
-    html+=`<div class="nav-item" onclick="App.undo()"><span class="ic">↶</span>撤销</div>`;
-    html+=`<div class="nav-item" onclick="App.redo()"><span class="ic">↷</span>重做</div>`;
-    html+=`<div class="nav-item" onclick="App.toggleSound()"><span class="ic">🔊</span>${soundOn?'音效：开':'音效：关'}</div>`;
-    html+=`<div class="side-foot">数据存于本机 · 可随时导出备份<br>引用用 ID · 改名不错乱</div>`;
-    $('sidebar').innerHTML=html;
-  };
 
   persist();
   if(DB.ui.view==='clean'||DB.ui.view==='charts'||DB.ui.view==='analysis'){try{renderAll();}catch(e){}}
@@ -5473,18 +5381,6 @@ App.exportReportCSV=function(){
   toast('已导出汇总 CSV');
 };
 
-/* ==================================================================
-   6) 多表拼接去重：清洗页注入卡片
-   ================================================================== */
-function injectMergeCard(){
-  const body=$('wsBody');if(!body||$('mergeCard'))return;
-  const card=document.createElement('div');
-  card.id='mergeCard';card.className='card';card.style.marginBottom='14px';
-  card.innerHTML=`<h3>🔗 多表拼接去重</h3>
-    <div class="desc">下载数据太大时按周/月拆成多张表？这里把它们按<b>同名列</b>拼成一张；<b>整行完全相同</b>的只保留一条。生成的新表会进数据池，原表不动。</div>
-    <button class="btn primary sm" style="margin-top:8px" onclick="App.mergeWizard()">开始拼接…</button>`;
-  body.insertBefore(card,body.firstChild);
-}
 App.mergeWizard=function(){
   if((DB.pool||[]).length<2)return toast('数据池里至少需要两张表','err');
   const checks=DB.pool.map(t=>`<label style="display:block;padding:5px 0;font-weight:400"><input type="checkbox" class="mck" value="${t.id}" checked style="width:auto"> ${esc(t.name)} （${t.records.length} 行，${t.fields.length} 列）</label>`).join('');
@@ -5534,19 +5430,6 @@ window.renderWS=function(){
   const r=_prevWS13&&_prevWS13();
   /* 拼接统一走「清洗方案」，旧的一次性拼接卡片已下线 */
   return r;
-};
-const _prevSB13=window.renderSidebar;
-/* [历史版本 v5 —— 已被后面同名定义覆盖，改动不会生效，仅留作参考] */
-window.renderSidebar=function(){
-  try{_prevSB13&&_prevSB13();}catch(e){}
-  const sb=$('sidebar');if(!sb||$('navReport'))return;
-  let anchor=null;
-  sb.querySelectorAll('.nav-item').forEach(el=>{if((el.textContent||'').includes('数字分析'))anchor=el;});
-  const d=document.createElement('div');
-  d.className='nav-item'+(DB.ui.view==='report'?' active':'');d.id='navReport';
-  d.innerHTML='<span class="ic">📊</span>结果汇报';
-  d.onclick=()=>App.goReport();
-  if(anchor)anchor.parentNode.insertBefore(d,anchor.nextSibling);else sb.appendChild(d);
 };
 
 /* 命令面板加入口 */
@@ -6159,20 +6042,6 @@ window.renderCanvasPage=function(){
   return '';
 };
 
-/* ---- 9) 侧栏：在"结果汇报"下加"逻辑画布" ---- */
-const _prevSB18=window.renderSidebar;
-/* [历史版本 v6 —— 已被后面同名定义覆盖，改动不会生效，仅留作参考] */
-window.renderSidebar=function(){
-  try{_prevSB18.apply(this,arguments);}catch(e){}
-  const sb=$('sidebar');if(!sb||$('navCanvas'))return;
-  const d=document.createElement('div');
-  d.className='nav-item'+(DB.ui.view==='canvas'?' active':'');
-  d.id='navCanvas';
-  d.innerHTML='<span class="ic">🧩</span>逻辑画布';
-  d.onclick=()=>App.goCanvas();
-  const rep=$('navReport');
-  if(rep)rep.parentNode.insertBefore(d,rep.nextSibling);else sb.appendChild(d);
-};
 
 /* ---- 10) 样式 ---- */
 const st18=document.createElement('style');
@@ -6289,9 +6158,6 @@ function injectAlignBtn(){
   b.onclick=()=>App.alignFrames();
   acts.appendChild(b);
 }
-const _prevSB19=window.renderSidebar;
-/* [历史版本 v7 —— 已被后面同名定义覆盖，改动不会生效，仅留作参考] */
-window.renderSidebar=function(){try{_prevSB19.apply(this,arguments);}catch(e){}setTimeout(()=>{try{injectAlignBtn();}catch(e){}},0);};
 const _prevWS19=window.renderWS;
 window.renderWS=function(){const r=_prevWS19.apply(this,arguments);setTimeout(()=>{try{injectAlignBtn();}catch(e){}},0);return r;};
 
@@ -6523,17 +6389,6 @@ window.renderCleanResult=function(){
   return '';
 };
 
-/* ---------- 4) 侧栏加"清洗结果"入口（在"数据清洗"下方） ---------- */
-const _prevSB20=window.renderSidebar;
-/* [历史版本 v8 —— 已被后面同名定义覆盖，改动不会生效，仅留作参考] */
-window.renderSidebar=function(){
-  try{_prevSB20.apply(this,arguments);}catch(e){}
-  const sb=$('sidebar');if(!sb)return;
-  if(sb.querySelector('#navCleanResult'))return;
-  const cleanItem=Array.from(sb.querySelectorAll('.nav-item')).find(n=>n.textContent.indexOf('数据清洗')>=0);
-  const nav=`<div class="nav-item ${DB.ui.view==='cleanResult'?'active':''}" id="navCleanResult" onclick="App.goCleanResult()"><span class="ic">🧼</span>清洗结果${DB.cleanResult.tables.length?`<span class="badge">${DB.cleanResult.tables.length}</span>`:''}</div>`;
-  if(cleanItem)cleanItem.insertAdjacentHTML('afterend',nav);else sb.insertAdjacentHTML('afterbegin',nav);
-};
 
 /* ---------- 5) 视图路由：cleanResult / pool 删除注入 ---------- */
 const _prevWS20=window.renderWS;
@@ -6543,9 +6398,6 @@ window.renderWS=function(){
   setTimeout(()=>{try{injectPoolDel();}catch(e){}},0);
   return r;
 };
-const _prevSB20b=window.renderSidebar;
-/* [历史版本 v9 —— 已被后面同名定义覆盖，改动不会生效，仅留作参考] */
-window.renderSidebar=function(){try{_prevSB20b.apply(this,arguments);}catch(e){}setTimeout(()=>{try{injectPoolDel();}catch(e){}},0);};
 
 /* ---------- 6) 清洗动作产出也进清洗结果：包装 doClean / doMerge ---------- */
 const _prevDoClean20=App.doClean;
@@ -6680,55 +6532,6 @@ window.renderWS=function(){
   return _prevWS21.apply(this,arguments);
 };
 
-/* ---------- 7) 侧栏分区重写（最外层，完全接管） ---------- */
-const GLOBAL_VIEWS=['overview','sync','pool','clean','cleanResult','params','backup','logs','plugins','search'];
-const _nav=(view,fn,ic,label,badge)=>`<div class="nav-item ${view&&DB.ui.view===view?'active':''}" onclick="App.${fn}()"><span class="ic">${ic}</span>${label}${badge!==undefined&&badge!==''?`<span class="badge">${badge}</span>`:''}</div>`;
-/* [历史版本 v11 —— 已被后面同名定义覆盖，改动不会生效，仅留作参考] */
-window.renderSidebar=function(){
-  const v=DB.ui.view,s=curScenario();
-  const isGlobal=GLOBAL_VIEWS.indexOf(v)>=0;
-  const sb=$$('sidebar');if(!sb)return;
-  let html=`<div class="side-title">工作台</div>`;
-  html+=_nav('search','goSearch','🔍','全局搜索');
-  if(isGlobal){
-    // ===== 总览区 =====
-    html+=_nav('overview','goOverview','🏠','总览');
-    html+=`<div class="side-sep"></div><div class="side-title">数据准备</div>`;
-    let syncBadge='';try{const ss=JSON.parse(localStorage.getItem('dw_folder_sync_v1')||'{}');if(ss.maps&&ss.maps.length)syncBadge=ss.maps.length;}catch(e){}
-    html+=`<div class="nav-item ${v==='sync'?'active':''}" onclick="App.goSync()"><span class="ic">🗂️</span>数据源${syncBadge?`<span class="badge">${syncBadge}</span>`:''}</div>`;
-    html+=_nav('pool','goPool','🗄️','数据池',DB.pool.length);
-    html+=_nav('clean','goClean','🧹','数据清洗');
-    html+=_nav('cleanResult','goCleanResult','🧼','清洗结果',(DB.cleanResult?.tables||[]).length);
-    html+=`<div class="side-sep"></div><div class="side-title">通用设置</div>`;
-    html+=_nav('params','goParams','⚙️','参数中心',DB.params.length);
-    html+=`<div class="nav-item" onclick="App.setupWebhook()"><span class="ic">🔔</span>通知设置</div>`;
-    html+=_nav('backup','goBackup','🛡️','备份中心');
-    html+=_nav('logs','goLogs','📜','操作日志');
-    html+=_nav('plugins','goPlugins','🧩','插件管理');
-  }else{
-    // ===== 场景区 =====
-    html+=`<div class="side-sep"></div><div class="side-title">当前场景 · ${_e(s?s.name:'')}</div>`;
-    html+=_nav('charts','goCharts','📈','图表视图',(s&&s.charts||[]).length);
-    html+=_nav('analysis','goAnalysis','📊','数字分析');
-    html+=_nav('report','goReport','📊','结果汇报');
-    html+=_nav('canvas','goCanvas','🧩','逻辑画布');
-    html+=`<div class="side-sep"></div>`;
-    if(s){
-      html+=s.pages.map(p=>`<div class="nav-item ${(v==='scenario'||v==='canvas')&&p.id===DB.ui.pageId?'active':''}" onclick="App.switchPage('${p.id}')"><span class="ic">📄</span>${_e(p.name)}</div>`).join('');
-      html+=`<div class="nav-item" onclick="App.newPage()"><span class="ic">＋</span>新建Sheet</div>`;
-    }
-    html+=`<div class="side-sep"></div>`;
-    html+=`<div class="nav-item" onclick="App.copyScenario()"><span class="ic">⧉</span>复制当前场景</div>`;
-    html+=`<div class="nav-item" onclick="App.exportReport()"><span class="ic">📄</span>生成报告</div>`;
-  }
-  // 常驻底部
-  html+=`<div class="side-sep"></div>`;
-  html+=`<div class="nav-item" onclick="App.undo()"><span class="ic">↶</span>撤销</div>`;
-  html+=`<div class="nav-item" onclick="App.redo()"><span class="ic">↷</span>重做</div>`;
-  html+=`<div class="nav-item" onclick="App.toggleSound()"><span class="ic">🔊</span>${window.soundOn?'音效：开':'音效：关'}</div>`;
-  html+=`<div class="side-foot">参数 / 数据全场景通用<br>图表 / Sheet 各场景独立</div>`;
-  sb.innerHTML=html;
-};
 
 /* ---------- 8) 总览页样式 ---------- */
 const st21=document.createElement('style');
@@ -8370,11 +8173,6 @@ try { (function () {
   }
   function ptTables() { return (DB.pool || []).filter(t => (t.fields || []).length && (t.records || []).length); }
 
-  function cellOf(t, f, rec) {
-    if (!f) return '';
-    if (f.type === 'formula') { try { return ''; } catch (e) { return ''; } }
-    return rec.cells[f.id];
-  }
 
   /* ---------- 透视计算 ---------- */
   function buildPivot() {
