@@ -525,9 +525,28 @@ function openModal(title,body,foot){
   document.getElementById('modalBody').innerHTML=body;
   document.getElementById('modalFoot').innerHTML=foot;
   document.getElementById('modalMask').classList.add('show');
+  /* 弹窗打开后自动把光标放进第一个可输入控件：避免"弹窗出来了却打不进字" */
+  setTimeout(()=>{
+    const mb=document.getElementById('modalBody');
+    if(!mb)return;
+    const el=mb.querySelector('input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([disabled]):not([readonly]),textarea');
+    if(!el)return;
+    try{
+      el.focus();
+      if(el.tagName==='INPUT'&&(el.type==='text'||el.type==='number'||el.type==='date'||!el.type)&&el.select)el.select();
+    }catch(_){}
+  },30);
 }
 function closeModal(){document.getElementById('modalMask').classList.remove('show');}
 document.getElementById('modalMask').addEventListener('click',e=>{if(e.target.id==='modalMask')closeModal();});
+/* 单行输入框里按回车 = 点主按钮，省得用户不知道要点保存 */
+document.getElementById('modalMask').addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;
+  const t=e.target;
+  if(!t||t.tagName!=='INPUT')return;
+  const b=document.querySelector('#modalFoot .btn.primary');
+  if(b){e.preventDefault();b.click();}
+});
 
 /* ==================================================================
    CSV 解析
@@ -7257,6 +7276,8 @@ try{renderAll();}catch(e){}
     return { mid: cur, logs, report };
   }
 
+  window._DW_RUNPLAN = runPlan;   /* 供数据关联的自动清洗复用 */
+
   function saveAsTable(m, name, folderId) {
     const fields = m.fields.map(nm => ({ id: R('f'), name: nm, type: '' }));
     const records = m.rows.map(o => {
@@ -8990,10 +9011,16 @@ try { (function () {
   A.goModules = function () { DB.ui.view = 'modules'; persist(); renderAll(); };
   A.libSetCat = function (c) { DB.ui.libCat = c; persist(); renderAll(); };
   A.libNewCat = function () {
-    const v = prompt('新分分类名称', '');
-    if (!v) return;
-    lib().cats.push({ id: uid('c'), name: v.trim() });
-    persist(); renderAll(); T('已新增分类');
+    openModal('新建分类',
+      `<div class="field"><label>分类名称</label><input id="libCatName" placeholder="例如：运费 / 对账 / 清洗"></div>`,
+      `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.libNewCatSave()">确定</button>`);
+  };
+  A.libNewCatSave = function () {
+    const i = document.getElementById('libCatName');
+    const v = (i ? i.value : '').trim();
+    if (!v) return T('请输入分类名称', 'err');
+    lib().cats.push({ id: uid('c'), name: v });
+    closeModal(); persist(); renderAll(); T('已新增分类');
   };
   A.libDelCat = function (cid) {
     const L = lib();
@@ -9049,3 +9076,661 @@ try { (function () {
   };
   console.log('P2 lib ready');
 })(); } catch (e) { console.error('P2 lib failed:', e); }
+
+/* ==================================================================
+   Stage 23：数据关联（本地文件夹 / 文件同步 + 自动清洗）+ 数据池批量删除
+   - 关联文件夹：自动扫描现有文件，进数据池的同名文件夹；后续新增/变更自动同步
+   - 关联文件：单个文件进数据池待清洗；文件变化时数据池同步更新
+   - 首轮清洗后（给该文件夹的方案跑过一次），后续新文件自动按同方案清洗，结果进清洗结果
+   - 数据池支持勾选批量删除
+   ================================================================== */
+(()=>{ try{
+'use strict';
+const DP=window.desktopAPI;
+const E=s=>String(s==null?'':s);
+const R=p=>p+'_'+Math.random().toString(36).slice(2,9);
+const save=()=>{try{persist()}catch(e){}};
+const T=(m,k)=>{try{toast(m,k)}catch(e){console.warn('[link]',m);}};
+
+if(!DB.links)DB.links=[];
+DB.links.forEach(l=>{ if(l.auto===undefined)l.auto=true; if(!l.planId)l.planId=''; });
+if(!DB.ui.poolSel)DB.ui.poolSel=[];
+
+/* ---------------- 路径 / 文件工具 ---------------- */
+const basename=p=>String(p||'').replace(/^.*[\\/]/,'');
+const stem=p=>basename(p).replace(/\.([^.]+)$/,'');
+const ext=p=>{const m=String(p||'').match(/\.([A-Za-z0-9]+)$/);return m?m[1].toLowerCase():'';};
+const isExcel=p=>['xlsx','xls','xlsm','xlsb'].indexOf(ext(p))>=0;
+const b64ToBuf=b64=>{const bin=atob(String(b64||''));const n=bin.length;const u=new Uint8Array(n);for(let i=0;i<n;i++)u[i]=bin.charCodeAt(i);return u;};
+
+function decodeBuf(buf){
+  try{return new TextDecoder('utf-8').decode(buf);}catch(e){try{return new TextDecoder('gbk').decode(buf);}catch(_){return '';}}
+}
+function splitRows(text,sep){
+  const rows=[];let cur='',row=[],inQ=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(c==='"'){ if(inQ&&text[i+1]==='"'){cur+='"';i++;}else inQ=!inQ; }
+    else if(c===sep&&!inQ){row.push(cur);cur='';}
+    else if(c==='\n'&&!inQ){row.push(cur);rows.push(row);row=[];cur='';}
+    else if(c==='\r'&&!inQ){}
+    else cur+=c;
+  }
+  if(cur!==''||row.length){row.push(cur);rows.push(row);}
+  return rows;
+}
+function readRows(text){
+  const t=String(text||'').replace(/\uFEFF/g,'');
+  if(!t.trim())return [];
+  const first=t.split(/\r?\n/)[0]||'';
+  const sep=first.indexOf('\t')>=0?'\t':',';
+  return splitRows(t,sep).filter(r=>r.some(c=>String(c).trim()!==''));
+}
+
+function fileToBlocks(name,b64){
+  const buf=b64ToBuf(b64);
+  if(window._XL&&isExcel(name)){
+    const tbs=window._XL.toTables(buf,stem(name))||[];
+    return tbs.map(tb=>({name:tbs.length>1?(stem(name)+'_'+(tb.sheet||'')):stem(name),head:tb.head,rows:tb.rows}));
+  }
+  if(ext(name)==='json'){
+    try{const r=window._MT&&window._MT.parse(decodeBuf(buf));
+      if(r&&!r.err&&r.rows&&r.rows.length)return [{name:stem(name),head:r.head,rows:r.rows}];
+    }catch(e){}
+    return [];
+  }
+  const rows=readRows(decodeBuf(buf));
+  if(!rows.length)return [];
+  const head=rows[0].map((h,i)=>String(h==null?'':h).trim()||('列'+(i+1)));
+  return [{name:stem(name),head:head,rows:rows.slice(1)}];
+}
+
+function buildLocalTable(name,head,rows,folderId,extra){
+  const clean=(rows||[]).filter(r=>r&&r.some(c=>String(c==null?'':c).trim()!==''));
+  if(!clean.length)return null;
+  const fields=head.map((h,k)=>({id:R('f'),name:String(h==null?'':h).trim()||('列'+(k+1)),type:'text'}));
+  const sample=clean.slice(0,300);
+  fields.forEach((f,k)=>{
+    if(/日期|时间|date|time|年月|月日|档期/i.test(f.name)&&window._dateNorm){
+      f.type='date';
+      clean.forEach(r=>{const d=window._dateNorm(r[k]);if(d)r[k]=d;});
+      return;
+    }
+    const vals=sample.map(r=>String(r[k]==null?'':r[k]).trim()).filter(v=>v!=='');
+    if(vals.length&&vals.every(v=>!isNaN(Number(v))))f.type='number';
+  });
+  const records=clean.map(r=>{
+    const cells={};
+    fields.forEach((f,k)=>{ cells[f.id]=(r[k]===undefined||r[k]===null)?'':r[k]; });
+    return {id:R('r'),cells:cells};
+  });
+  let nm=name||'未命名表',i=2;const base=nm;
+  while(DB.pool.some(t=>t.name===nm))nm=base+' ('+(i++)+')';
+  return Object.assign({id:R('t'),name:nm,emoji:'📋',fields:fields,records:records,folderId:folderId||'',_source:{file:name,at:Date.now()}},extra||{});
+}
+
+function ensurePoolFolder(name){
+  const ex=DB.folders.find(f=>!f.parentId&&f.name===name);
+  if(ex)return ex.id;
+  const f={id:R('fd'),name:name,parentId:''};
+  DB.folders.push(f);return f.id;
+}
+function cleanFolderOf(link){
+  const cr=(DB.cleanResult=DB.cleanResult||{tables:[],folders:[]});
+  if(!cr.folders)cr.folders=[];
+  const nm=(link.kind==='folder'?link.name:stem(link.path))+'_自动清洗';
+  let f=cr.folders.find(x=>x.name===nm);
+  if(!f){f={id:R('cf'),name:nm};cr.folders.push(f);}
+  return f.id;
+}
+
+/* ---------------- 导入 + 自动清洗 ---------------- */
+async function importOneFile(link,fileMeta){
+  if(!DP)return [];
+  const r=await DP.readFile(fileMeta.path);
+  if(!r||!r.ok){link.lastError='读取失败：'+((r&&r.error)||'未知');return [];}
+  const blocks=fileToBlocks(fileMeta.path,r.base64);
+  const out=[];
+  blocks.forEach((b,bi)=>{
+    if(!b||!b.rows||!b.rows.length)return;
+    const old=DB.pool.find(t=>t._srcPath===fileMeta.path&&(t._srcBlock||0)===bi);
+    if(old){
+      const nt=buildLocalTable(stem(fileMeta.path),b.head,b.rows,old.folderId,{_srcPath:fileMeta.path,_srcBlock:bi,_srcMtime:fileMeta.mtime,_linkId:link.id});
+      if(nt){old.fields=nt.fields;old.records=nt.records;old._srcMtime=nt._srcMtime;old._linkId=link.id;out.push(old);}
+    }else{
+      const nm=blocks.length>1?(stem(fileMeta.path)+'_'+(b.name||(bi+1))):stem(fileMeta.path);
+      const nt=buildLocalTable(nm,b.head,b.rows,link.folderId||'',{_srcPath:fileMeta.path,_srcBlock:bi,_srcMtime:fileMeta.mtime,_linkId:link.id});
+      if(nt){DB.pool.push(nt);out.push(nt);}
+    }
+  });
+  link.seen=link.seen||{};link.seen[fileMeta.path]=fileMeta.mtime;
+  link.lastScan=Date.now();link.lastError='';
+  return out;
+}
+
+function autoClean(link,tabs){
+  if(!link.planId||!window._DW_RUNPLAN)return null;
+  const plan=(DB.cleanPlans||[]).find(p=>p.id===link.planId);
+  if(!plan)return null;
+  let res=null;
+  try{res=window._DW_RUNPLAN(plan,tabs);}catch(e){link.lastError='自动清洗失败：'+(e&&e.message||e);return null;}
+  const mid=res&&res.mid;
+  if(!mid||!mid.fields||!mid.fields.length)return null;
+  const cr=(DB.cleanResult=DB.cleanResult||{tables:[],folders:[]});
+  const fid=cleanFolderOf(link);
+  let target=cr.tables.find(t=>t._autoKey===link.id);
+  if(!target){
+    target={id:R('cr'),name:((link.kind==='folder'?link.name:stem(link.path))+'_自动清洗'),_clean:true,folderId:fid,_autoKey:link.id,_planId:plan.id,
+      fields:mid.fields.map(nm=>({id:R('f'),name:nm,type:'text'})),records:[]};
+    cr.tables.push(target);
+  }
+  (mid.rows||[]).forEach(r=>{
+    const cells={};
+    target.fields.forEach(f=>{cells[f.id]=(r[f.name]===undefined||r[f.name]===null)?'':r[f.name];});
+    target.records.push({id:R('r'),cells:cells});
+  });
+  target._planId=plan.id;target._at=Date.now();
+  link.lastCleanAt=Date.now();link.lastCleanRows=target.records.length;
+  return target;
+}
+
+/* ---------------- 监听事件 ---------------- */
+const debounceMap=new Map();
+let renderTimer=null;
+/* 批量提示：一次导入多个文件时只弹一条汇总，避免刷屏 */
+const syncBatch={n:0,rows:0,clean:0,err:0,timer:null};
+function bumpSync(n,rows,cleaned,errMsg){
+  syncBatch.n+=n||0;syncBatch.rows+=rows||0;
+  if(cleaned)syncBatch.clean++;
+  if(errMsg)syncBatch.err++;
+  if(syncBatch.timer)return;
+  syncBatch.timer=setTimeout(()=>{
+    const b=Object.assign({},syncBatch);
+    syncBatch.n=0;syncBatch.rows=0;syncBatch.clean=0;syncBatch.err=0;syncBatch.timer=null;
+    if(b.n)T('已同步 '+b.n+' 个文件 · 共 '+b.rows+' 行'+(b.clean?(' · 自动清洗 '+b.clean+' 次'):''),'ok');
+    else if(b.err)T('有 '+b.err+' 个文件没读出来（可能是空文件或格式不支持），已跳过','err');
+  },1500);
+}
+function scheduleRender(){
+  if(renderTimer)return;
+  renderTimer=setTimeout(()=>{renderTimer=null;try{renderAll()}catch(e){}},700);
+}
+async function handleEvent(ev){
+  const link=DB.links.find(l=>l.id===ev.linkId);
+  if(!link||!link.auto)return;
+  if(ev.evt==='unlink'){T('文件已移出：'+basename(ev.path));return;}
+  const key=ev.linkId+'|'+ev.path;
+  clearTimeout(debounceMap.get(key));
+  debounceMap.set(key,setTimeout(async()=>{
+    debounceMap.delete(key);
+    try{
+      const tabs=await importOneFile(link,ev);
+      if(!tabs.length){bumpSync(0,0,false,'empty');return;}
+      let cleaned=null;
+      if(link.planId)cleaned=autoClean(link,tabs);
+      link.log=(link.log||[]).concat([{at:Date.now(),file:basename(ev.path),evt:ev.evt,rows:tabs.reduce((n,t)=>n+t.records.length,0),clean:!!cleaned}]).slice(-30);
+      save();
+      bumpSync(tabs.length,tabs.reduce((n,t)=>n+t.records.length,0),!!cleaned);
+      scheduleRender();
+    }catch(e){bumpSync(0,0,false,(e&&e.message)||'同步失败');}
+  },900));
+}
+
+if(DP){
+  DP.onLinkEvent(handleEvent);
+  DP.onLinkError(d=>{const l=DB.links.find(x=>x.id===d.linkId);if(l){l.lastError=d.msg;save();}});
+}
+
+/* 启动后恢复上次的关联，并补同步期间产生的新文件 */
+setTimeout(async()=>{
+  if(!DP||!DP.restoreLinks)return;
+  try{
+    const list=(await DP.restoreLinks())||[];
+    for(const item of list){
+      const link=DB.links.find(l=>l.id===item.linkId);
+      if(!link)continue;
+      for(const f of (item.files||[])){
+        if(!f||!f.mtime)continue;
+        const seen=(link.seen||{})[f.path];
+        if(seen&&Math.abs(seen-f.mtime)<1000)continue;
+        const tabs=await importOneFile(link,f);
+        if(tabs.length){ if(link.planId)autoClean(link,tabs); bumpSync(tabs.length,tabs.reduce((n,t)=>n+t.records.length,0),!!link.planId); }
+      }
+    }
+    if(list.length){save();renderAll();}
+  }catch(e){}
+},1600);
+
+/* ---------------- 界面：数据关联面板 ---------------- */
+function planName(id){const p=(DB.cleanPlans||[]).find(x=>x.id===id);return p?p.name:'—';}
+function linkRowsHTML(){
+  if(!DB.links.length)return `<div class="card"><div class="empty" style="padding:24px"><div class="icon">🔗</div><h3>还没有关联任何文件或文件夹</h3>
+    <p>关联文件夹后，往里面丢新数据会自动进数据池；配好清洗方案后，新文件自动清洗进清洗结果。</p></div></div>`;
+  return DB.links.map(l=>{
+    const t=(l.lastScan&&new Date(l.lastScan).toLocaleString('zh-CN',{hour12:false}))||'—';
+    const kind=l.kind==='folder'?'📁 文件夹':'📄 文件';
+    const folderName=l.folderId?((DB.folders.find(f=>f.id===l.folderId)||{}).name||'—'):'—';
+    return `<div class="card" style="margin-bottom:10px;padding:12px 14px">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <b style="font-size:13.5px">${E(l.name)}</b>
+        <span class="tag-chip">${kind}</span>
+        <span class="tag-chip">${l.auto?'自动同步':'已暂停'}</span>
+        <span class="tag-chip">数据池：${E(folderName)}</span>
+        <span class="tag-chip">方案：${l.planId?E(planName(l.planId)):'未绑定'}</span>
+        <span style="font-size:11.5px;color:var(--txt3)">最近扫描 ${t}</span>
+      </div>
+      <div style="font-size:11.5px;color:var(--txt3);margin-top:6px;word-break:break-all">${E(l.path)}</div>
+      ${l.lastError?`<div style="font-size:11.5px;color:#ff7a7a;margin-top:4px">⚠ ${E(l.lastError)}</div>`:''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+        <button class="btn sm" onclick="App.linkRescan('${l.id}')">🔄 重新扫描</button>
+        <button class="btn sm" onclick="App.linkSetPlan('${l.id}')">🧼 绑定清洗方案</button>
+        <button class="btn sm" onclick="App.linkToggle('${l.id}')">${l.auto?'⏸ 暂停自动':'▶ 开启自动'}</button>
+        <button class="btn sm danger" onclick="App.linkRemove('${l.id}')">取消关联</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+App.linkPanel=function(){
+  if(!DP)return T('数据关联只在桌面版可用（网页版受浏览器限制）','err');
+  openModal('🔗 数据关联',
+    `<div class="desc" style="line-height:1.8">
+      <b>同步文件夹</b>：把整个文件夹关进来，现有文件先全部进数据池（单独建一个同名文件夹），之后往里放新文件/改文件会自动同步。<br>
+      <b>同步文件</b>：只盯单个文件，进数据池待清洗；源文件改了就同步更新数据池。<br>
+      <span style="color:var(--txt3)">给文件夹绑定清洗方案后，跑过一次，之后新文件会自动清洗，结果进「清洗结果」。</span>
+    </div>
+    <div style="display:flex;gap:8px;margin:12px 0">
+      <button class="btn primary" onclick="App.linkPickFolder()">📁 关联文件夹</button>
+      <button class="btn" onclick="App.linkPickFile()">📄 关联文件</button>
+    </div>`+linkRowsHTML(),
+    `<button class="btn" onclick="App.closeModal()">关闭</button>`);
+};
+
+App.linkPickFolder=async function(){
+  if(!DP)return;
+  let folder=null;
+  try{folder=await DP.pickFolder();}catch(e){return T('打开选择框失败','err');}
+  if(!folder)return;
+  window._linkDraft={kind:'folder',path:folder};
+  const folderOpts=(DB.folders||[]).map(f=>`<option value="${f.id}">${E(f.name)}</option>`).join('');
+  const planOpts=(DB.cleanPlans||[]).map(p=>`<option value="${p.id}">${E(p.name)}</option>`).join('');
+  openModal('关联文件夹',
+    `<div class="field"><label>文件夹</label><div class="hint" style="word-break:break-all">${E(folder)}</div></div>
+     <div class="field"><label>显示名称</label><input id="lkName" value="${E(basename(folder))}"></div>
+     <div class="field"><label>放到数据池的哪个文件夹</label>
+       <select id="lkFolder"><option value="">自动新建同名文件夹</option>${folderOpts}</select></div>
+     <div class="field"><label>首轮清洗方案（可先不选，之后在面板里绑定）</label>
+       <select id="lkPlan"><option value="">暂不自动清洗</option>${planOpts}</select></div>
+     <div class="hint">关联后会自动扫描该文件夹里现有的 Excel / CSV / TXT / JSON 文件并导入数据池；之后的新增和修改会自动同步。</div>`,
+    `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.linkSaveFolder()">开始同步</button>`);
+};
+
+App.linkSaveFolder=async function(){
+  const d=window._linkDraft;if(!d)return;
+  const name=(document.getElementById('lkName').value||'').trim()||basename(d.path);
+  const fid=document.getElementById('lkFolder').value||'';
+  const planId=document.getElementById('lkPlan').value||'';
+  const link={id:R('lk'),kind:'folder',path:d.path,name:name,planId:planId,auto:true,seen:{},folderId:fid||ensurePoolFolder(name),lastScan:0};
+  DB.links.push(link);save();closeModal();
+  T('正在扫描文件夹…');
+  let files=[];
+  try{const r=await DP.watchFolder(link.id,d.path);if(r&&r.error){link.lastError=r.error;T('监听失败：'+r.error,'err');save();return;}files=(r&&r.files)||[];}catch(e){T('监听失败：'+(e&&e.message||e),'err');return;}
+  let tabs=[];
+  for(const f of files){const got=await importOneFile(link,f);tabs=tabs.concat(got);}
+  let cleaned=null;
+  if(link.planId&&tabs.length)cleaned=autoClean(link,tabs);
+  save();renderAll();
+  openModal('关联完成 · '+E(name),
+    `<div class="desc">文件夹已接管，后续有新文件会自动同步${link.planId?('，并按「'+E(planName(link.planId))+'」自动清洗'):''}。</div>
+     <div style="margin-top:10px;font-size:12.5px;line-height:1.8">
+     本次扫描到 ${files.length} 个数据文件，导入 ${tabs.length} 张表、共 ${tabs.reduce((n,t)=>n+t.records.length,0)} 行。
+     ${cleaned?`<br>已自动清洗进「清洗结果」：${E(cleaned.name)}（${cleaned.records.length} 行）。`:''}</div>`,
+    `<button class="btn primary" onclick="App.closeModal()">好</button>`);
+};
+
+App.linkPickFile=async function(){
+  if(!DP)return;
+  let files=null;
+  try{files=await DP.pickFile();}catch(e){return T('打开选择框失败','err');}
+  if(!files||!files.length)return;
+  window._fileDraft=files;
+  openModal('关联文件',
+    `<div class="field"><label>选中的文件</label><div class="hint" style="word-break:break-all;max-height:150px;overflow:auto">${files.map(f=>E(basename(f))).join('<br>')}</div></div>
+     <div class="field"><label>放法</label>
+       <label style="display:block;font-weight:400;padding:3px 0"><input type="radio" name="lkFileMode" value="clean" checked style="width:auto"> 放进数据池，等你清洗</label>
+       <label style="display:block;font-weight:400;padding:3px 0"><input type="radio" name="lkFileMode" value="watch" style="width:auto"> 放进数据池，并监听源文件变化（改了自动同步）</label>
+     </div>
+     <div class="hint">单个文件不会建文件夹，直接进数据池根目录，方便你手动清洗。</div>`,
+    `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn primary" onclick="App.linkSaveFile()">导入并关联</button>`);
+};
+
+App.linkSaveFile=async function(){
+  const files=window._fileDraft||[];
+  const mode=(document.querySelector('input[name=lkFileMode]:checked')||{}).value||'clean';
+  if(!files.length)return;
+  closeModal();T('正在导入…');
+  let n=0,rows=0;
+  for(const p of files){
+    const link={id:R('lk'),kind:'file',path:p,name:basename(p),planId:'',auto:mode==='watch',seen:{},folderId:'',lastScan:0};
+    DB.links.push(link);
+    const meta={path:p,name:basename(p),mtime:Date.now()};
+    try{const tabs=await importOneFile(link,meta);n+=tabs.length;rows+=tabs.reduce((a,t)=>a+t.records.length,0);}catch(e){}
+    if(mode==='watch'){try{await DP.watchFile(link.id,p);}catch(e){link.lastError='监听失败：'+(e&&e.message||e);}}
+  }
+  save();renderAll();
+  openModal('关联完成',
+    `<div class="desc">已导入 ${n} 张表、共 ${rows} 行，放在数据池${mode==='watch'?'，并开始监听源文件变化':'，等你清洗'}。</div>`,
+    `<button class="btn primary" onclick="App.closeModal()">好</button>`);
+};
+
+App.linkRescan=async function(id){
+  const l=DB.links.find(x=>x.id===id);if(!l)return T('关联不存在','err');
+  if(l.kind==='folder'){
+    let r=null;try{r=await DP.watchFolder(l.id,l.path);}catch(e){}
+    if(!r||r.error){l.lastError=(r&&r.error)||'扫描失败';save();return T(l.lastError,'err');}
+    let tabs=[];
+    for(const f of (r.files||[])){const got=await importOneFile(l,f);tabs=tabs.concat(got);}
+    if(l.planId&&tabs.length)autoClean(l,tabs);
+    save();renderAll();
+    T('已重新扫描：导入/更新 '+tabs.length+' 张表');
+  }else{
+    const tabs=await importOneFile(l,{path:l.path,name:basename(l.path),mtime:Date.now()});
+    save();renderAll();T(tabs.length?'已重新读取文件':'文件没有可读数据',tabs.length?'ok':'err');
+  }
+  App.linkPanel();
+};
+
+App.linkToggle=function(id){
+  const l=DB.links.find(x=>x.id===id);if(!l)return;
+  l.auto=!l.auto;save();App.linkPanel();T(l.auto?'已开启自动同步':'已暂停（不再自动同步）');
+};
+
+App.linkSetPlan=function(id){
+  const l=DB.links.find(x=>x.id===id);if(!l)return;
+  const opts=(DB.cleanPlans||[]).map(p=>`<option value="${p.id}" ${l.planId===p.id?'selected':''}>${E(p.name)}（${p.steps.length} 步）</option>`).join('');
+  openModal('绑定清洗方案 · '+E(l.name),
+    `<div class="field"><label>用哪个方案</label>
+      <select id="lkPlan2"><option value="">不自动清洗</option>${opts}</select></div>
+     <div class="hint">绑定后，新文件同步进数据池的同时会按这个方案跑一遍，结果追加到「清洗结果」里的「${E(l.name)}_自动清洗」表。也可以先不绑，在「数据清洗」页手动跑一次该文件夹的方案，系统会自动接管。</div>`,
+    `<button class="btn" onclick="App.linkPanel()">返回</button><button class="btn primary" onclick="App.linkSavePlan('${id}')">保存</button>`);
+};
+
+App.linkSavePlan=function(id){
+  const l=DB.links.find(x=>x.id===id);if(!l)return;
+  l.planId=(document.getElementById('lkPlan2')||{}).value||'';
+  save();closeModal();T(l.planId?'已绑定，新文件会自动清洗':'已取消自动清洗');App.linkPanel();
+};
+
+App.linkRemove=function(id){
+  const l=DB.links.find(x=>x.id===id);if(!l)return;
+  openModal('取消关联',
+    `<div class="desc">取消「${E(l.name)}」的同步？已同步到数据池的表和数据都保留，只是不再自动更新。</div>`,
+    `<button class="btn" onclick="App.linkPanel()">再想想</button><button class="btn danger" onclick="App.linkRemoveDo('${id}')">取消关联</button>`);
+};
+App.linkRemoveDo=function(id){
+  try{DP&&DP.unwatch(id);}catch(e){}
+  DB.links=DB.links.filter(x=>x.id!==id);
+  save();closeModal();renderAll();T('已取消关联（数据保留）');App.linkPanel();
+};
+
+/* 首轮清洗后自动接管：在数据清洗页跑过某文件夹的方案 -> 该文件夹关联自动绑定该方案 */
+const _cpRunDo = App.cpRunDo;
+App.cpRunDo = function(id){
+  const ret = _cpRunDo && _cpRunDo.apply(this, arguments);
+  setTimeout(()=>{
+    try{
+      const plan=(DB.cleanPlans||[]).find(p=>p.id===id);
+      if(!plan||!plan.folderId)return;
+      const hits=DB.links.filter(l=>l.kind==='folder'&&l.folderId===plan.folderId);
+      if(!hits.length)return;
+      hits.forEach(l=>{l.planId=plan.id;l.auto=true;});
+      save();
+      T('已接管：文件夹「'+hits.map(h=>h.name).join('、')+'」的新文件会自动按「'+plan.name+'」清洗','ok');
+    }catch(e){}
+  },60);
+  return ret;
+};
+
+/* ---------------- 数据池：批量删除 + 关联入口 ---------------- */
+function selIds(){return DB.ui.poolSel||[];}
+function updateSelN(){
+  const el=document.getElementById('poolSelN');
+  if(el)el.textContent='已选 '+selIds().length+' 张';
+}
+App.poolSelToggle=function(tid,on){
+  const s=DB.ui.poolSel=DB.ui.poolSel||[];
+  const i=s.indexOf(tid);
+  if(on&&i<0)s.push(tid);
+  if(!on&&i>=0)s.splice(i,1);
+  updateSelN();
+};
+App.poolSelAll=function(on){
+  const ids=[];
+  document.querySelectorAll('#wsBody .stat-card').forEach(c=>{
+    const m=(c.getAttribute('onclick')||'').match(/viewTable\('([^']+)'\)/);
+    if(m)ids.push(m[1]);
+  });
+  const s=DB.ui.poolSel=DB.ui.poolSel||[];
+  if(on){ids.forEach(id=>{if(s.indexOf(id)<0)s.push(id);});}else{ids.forEach(id=>{const i=s.indexOf(id);if(i>=0)s.splice(i,1);});}
+  document.querySelectorAll('#wsBody .pool-ck input').forEach(ck=>{ck.checked=on;});
+  updateSelN();
+};
+App.poolBatchDel=function(){
+  const ids=selIds().slice();
+  if(!ids.length)return T('先在表卡片上勾选要删的表','err');
+  const names=ids.map(id=>{const t=DB.pool.find(x=>x.id===id);return t?t.name:id;});
+  openModal('批量删除',
+    `<div class="desc">将从数据池删除 <b>${ids.length}</b> 张表，不可恢复（清洗结果里已归档的不受影响）：</div>
+     <div style="max-height:180px;overflow:auto;margin-top:8px;font-size:12.5px;line-height:1.9">${names.map(n=>'· '+E(n)).join('<br>')}</div>`,
+    `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn danger" onclick="App.poolBatchDelDo()">删除这 ${ids.length} 张</button>`);
+};
+App.poolBatchDelDo=function(){
+  const ids=selIds().slice();
+  if(!ids.length)return;
+  try{snapshot();}catch(e){}
+  DB.pool=DB.pool.filter(t=>ids.indexOf(t.id)<0);
+  (DB.charts||[]).forEach(c=>{
+    if(ids.indexOf(c.tableId)>=0){c.tableId='';c._broken='数据源表已删除';c.xField='';c.groupBy='';c.measures=[];c.filters=[];}
+  });
+  if(ids.indexOf(DB.ui.tableId)>=0)DB.ui.tableId='';
+  DB.ui.poolSel=[];
+  save();closeModal();renderAll();T('已删除 '+ids.length+' 张表','ok');
+};
+
+function decoratePool(){
+  if(DB.ui.view!=='pool')return;
+  const body=document.getElementById('wsBody');if(!body)return;
+  const head=document.querySelector('#wsHead .ws-actions');
+  if(head&&DP&&!head.querySelector('#linkBtn')){
+    const b=document.createElement('button');
+    b.className='btn sm';b.id='linkBtn';b.textContent='🔗 数据关联';
+    b.title='把本机文件夹/文件关进来，新数据自动同步进数据池';
+    b.onclick=()=>App.linkPanel();
+    head.appendChild(b);
+  }
+  const grid=body.querySelector('.grid-cards');
+  if(!grid)return;
+  if(!body.querySelector('#poolBatchBar')){
+    const bar=document.createElement('div');
+    bar.id='poolBatchBar';
+    bar.style.cssText='display:flex;gap:10px;align-items:center;margin:0 0 12px;font-size:12px;color:var(--txt2)';
+    bar.innerHTML='<label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0"><input type="checkbox" id="poolAll" style="width:auto;margin:0"> 全选</label>'+
+      '<span id="poolSelN" style="color:var(--txt3)">已选 0 张</span>'+
+      '<button class="btn sm danger" onclick="App.poolBatchDel()">🗑 删除选中</button>'+
+      (DB.links&&DB.links.length?`<span style="color:var(--txt3)">· 已关联 ${DB.links.length} 个来源</span>`:'');
+    grid.parentNode.insertBefore(bar,grid);
+    bar.querySelector('#poolAll').addEventListener('change',e=>App.poolSelAll(e.target.checked));
+  }
+  grid.querySelectorAll('.stat-card').forEach(card=>{
+    if(card.querySelector('.pool-ck'))return;
+    const m=(card.getAttribute('onclick')||'').match(/viewTable\('([^']+)'\)/);
+    if(!m)return;
+    const tid=m[1];
+    if(getComputedStyle(card).position==='static')card.style.position='relative';
+    const wrap=document.createElement('label');
+    wrap.className='pool-ck';
+    wrap.style.cssText='position:absolute;top:8px;right:8px;z-index:6;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:2px';
+    const ck=document.createElement('input');
+    ck.type='checkbox';ck.style.cssText='width:14px;height:14px;margin:0;cursor:pointer';
+    ck.checked=selIds().indexOf(tid)>=0;
+    ck.addEventListener('click',e=>{e.stopPropagation();});
+    ck.addEventListener('change',e=>{e.stopPropagation();App.poolSelToggle(tid,ck.checked);});
+    wrap.appendChild(ck);
+    card.appendChild(wrap);
+  });
+  updateSelN();
+}
+
+const _renderPool = window.renderPool;
+window.renderPool = function(){
+  const r = _renderPool && _renderPool.apply(this, arguments);
+  try{decoratePool();}catch(e){console.warn('[pool]',e);}
+  return r;
+};
+
+
+/* ---------------- 数据源页：改为「实时同步」视图（接管旧的浏览器页） ---------------- */
+function pendingFiles(){
+  const out=[];
+  DB.links.forEach(l=>{
+    const seen=l.seen||{};
+    Object.keys(seen).forEach(p=>{
+      const t=DB.pool.find(x=>x._srcPath===p);
+      out.push({link:l,path:p,mtime:seen[p],table:t||null});
+    });
+  });
+  return out.sort((a,b)=>(b.mtime||0)-(a.mtime||0));
+}
+function fmtTime(ms){try{return new Date(ms).toLocaleString('zh-CN',{hour12:false});}catch(e){return '—';}}
+
+function renderSourceLive(){
+  const head=document.getElementById('wsHead');
+  if(head)head.innerHTML=`<div class="ws-title"><span class="emoji">📁</span>数据源 · 文件夹同步
+      <span style="font-size:12px;color:var(--txt3);font-weight:400;margin-left:8px">关联后新文件自动进数据池</span></div>
+    <div class="ws-actions">
+      <button class="btn primary sm" onclick="App.linkPickFolder()">📁 关联文件夹</button>
+      <button class="btn sm" onclick="App.linkPickFile()">📄 关联文件</button>
+      <button class="btn sm" onclick="App.syncReset()">清空历史索引</button>
+    </div>`;
+  const body=document.getElementById('wsBody');if(!body)return;
+  if(!DP){
+    body.innerHTML=`<div class="card"><div class="empty"><div class="icon">📁</div><h3>网页版无法读取本机文件夹</h3>
+      <p>这条能力只在桌面版（物流数据工作台）里可用。</p></div></div>`;
+    return;
+  }
+  const pf=pendingFiles();
+  const pending=pf.filter(x=>!x.table);
+  let html=`<div class="card" style="margin-bottom:14px">
+    <div class="desc">流程：<b>关联文件夹</b> → 现有文件全部进「数据池」的同名文件夹 → 之后丢新文件/改文件<b>自动同步</b> → 给文件夹绑定清洗方案后，新文件自动清洗进「清洗结果」。</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--txt2)">
+      <span>已关联来源：<b>${DB.links.length}</b> 个</span>
+      <span>磁盘上的数据文件：<b>${pf.length}</b> 个</span>
+      <span>已进数据池：<b>${pf.length-pending.length}</b> 个</span>
+      <span style="color:${pending.length?'#ffb84d':'var(--ok)'}">待入池：<b>${pending.length}</b> 个</span>
+    </div>
+    <div class="hint" style="margin-top:8px">只认 Excel / CSV / TXT / TSV / JSON；临时文件（~$ 开头）自动忽略。</div>
+  </div>`;
+
+  if(!DB.links.length){
+    html+=`<div class="card"><div class="empty"><div class="icon">📁</div><h3>还没有关联任何文件夹</h3>
+      <p>点上面的「关联文件夹」，选一个你放运单/报表的目录，现有文件会一次性进池，之后自动跟着变。</p>
+      <div style="display:flex;gap:8px;justify-content:center;margin-top:14px">
+        <button class="btn primary" onclick="App.linkPickFolder()">关联文件夹</button>
+        <button class="btn" onclick="App.linkPickFile()">关联单个文件</button></div></div></div>`;
+    body.innerHTML=html;return;
+  }
+
+  html+=`<div class="card" style="margin-bottom:14px"><h3 style="margin:0 0 10px">已关联来源</h3>`;
+  html+=DB.links.map(l=>{
+    const files=Object.keys(l.seen||{}).length;
+    const t=l.lastScan?fmtTime(l.lastScan):'—';
+    return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)">
+      <b style="font-size:13px">${E(l.name)}</b>
+      <span class="tag-chip">${l.kind==='folder'?'文件夹':'单文件'}</span>
+      <span class="tag-chip">${l.auto?'自动同步':'已暂停'}</span>
+      <span class="tag-chip">${files} 个文件</span>
+      <span class="tag-chip">方案：${l.planId?E(planName(l.planId)):'未绑定'}</span>
+      <span style="font-size:11.5px;color:var(--txt3)">最近同步 ${t}</span>
+      <span style="flex:1"></span>
+      <button class="btn sm" onclick="App.linkRescan('${l.id}')">🔄 重扫</button>
+      <button class="btn sm" onclick="App.linkSetPlan('${l.id}')">🧼 方案</button>
+      <button class="btn sm" onclick="App.linkToggle('${l.id}')">${l.auto?'⏸ 暂停':'▶ 开启'}</button>
+      <button class="btn sm danger" onclick="App.linkRemove('${l.id}')">取消关联</button>
+    </div>`;
+  }).join('');
+  html+=`<div style="font-size:11.5px;color:var(--txt3);word-break:break-all;margin-top:8px">${DB.links.map(l=>E(l.path)).join('<br>')}</div></div>`;
+
+  html+=`<div class="card" style="margin-bottom:14px"><h3 style="margin:0 0 10px">磁盘上的文件 <span style="font-size:11px;color:var(--txt3);font-weight:400">按修改时间排序</span></h3>`;
+  if(!pf.length)html+=`<div class="hint">还没有扫描到文件。</div>`;
+  else{
+    html+=`<div class="tbl-wrap" style="max-height:420px;overflow:auto"><table class="tbl"><thead><tr>
+      <th style="width:26%">文件</th><th style="width:14%">状态</th><th style="width:18%">数据池表</th><th style="width:16%">修改时间</th><th>操作</th></tr></thead><tbody>`;
+    html+=pf.slice(0,200).map(f=>{
+      const nm=basename(f.path);
+      const rel=(f.link.path&&f.path.indexOf(f.link.path)===0)?f.path.slice(f.link.path.length).replace(/^[\\/]/,''):nm;
+      return `<tr>
+        <td style="font-size:12px">${E(rel)}</td>
+        <td>${f.table?'<span style="color:var(--ok)">已入池</span>':'<span style="color:#ffb84d">待入池</span>'}</td>
+        <td style="font-size:12px">${f.table?E(f.table.name)+'（'+f.table.records.length+' 行）':'—'}</td>
+        <td style="font-size:11.5px;color:var(--txt3)">${fmtTime(f.mtime)}</td>
+        <td>${f.table
+          ?`<span class="mini-ic" onclick="App.viewTable('${f.table.id}')">查看</span>`
+          :`<span class="mini-ic" onclick="App.syncImportOne('${f.link.id}','${E(f.path).replace(/'/g,"\\'")}')">立即入池</span>`}</td>
+      </tr>`;
+    }).join('');
+    html+='</tbody></table></div>';
+    if(pf.length>200)html+=`<div class="hint">只显示前 200 个文件，其余在同步时自动处理。</div>`;
+  }
+  html+='</div>';
+
+  const logs=DB.links.flatMap(l=>(l.log||[]).map(x=>Object.assign({link:l.name},x))).sort((a,b)=>b.at-a.at).slice(0,12);
+  html+=`<div class="card"><h3 style="margin:0 0 8px">同步日志</h3>`+
+    (logs.length?logs.map(x=>`<div class="log-item"><span class="tm">${fmtTime(x.at)}</span>${E(x.link)} · ${E(x.file)} · ${x.evt==='change'?'改动':'新增'} ${x.rows} 行${x.clean?' · 已自动清洗':''}</div>`).join(''):'<div class="hint">还没有同步记录。</div>')+
+    `</div>`;
+  body.innerHTML=html;
+}
+
+App.syncImportOne=async function(linkId,filePath){
+  const l=DB.links.find(x=>x.id===linkId);if(!l)return;
+  const tabs=await importOneFile(l,{path:filePath,name:basename(filePath),mtime:Date.now()});
+  if(l.planId&&tabs.length)autoClean(l,tabs);
+  save();renderAll();T(tabs.length?'已入池':'这个文件没读出数据',tabs.length?'ok':'err');
+};
+
+App.syncReset=function(){
+  openModal('清空历史索引',
+    `<div class="desc">旧的「文件夹浏览器」索引（就是侧栏那个 154 的数字）会清掉，页面改成按磁盘实际文件重新统计。<br>
+     已经关联的文件夹不会断开，数据池里的表也不会删。</div>`,
+    `<button class="btn" onclick="App.closeModal()">取消</button><button class="btn danger" onclick="App.syncResetDo()">清空索引</button>`);
+};
+App.syncResetDo=function(){
+  try{localStorage.removeItem('dw_folder_sync_v1');}catch(e){}
+  closeModal();renderAll();T('历史索引已清空，计数按实际文件重算','ok');
+};
+
+/* 侧栏「数据源」徽标：改成按真实待入池数量显示 */
+function fixSourceBadge(){
+  try{
+    const nav=[...document.querySelectorAll('.sidebar .nav-item, .side .nav-item, .nav-item')].find(n=>/数据源/.test((n.textContent||'').replace(/\s+/g,'')));
+    if(!nav)return;
+    if(nav.textContent.replace(/\s+/g,'').replace(/\d+$/,'')!=='数据源')return;
+    if(!nav)return;
+    let b=nav.querySelector('.badge');
+    const n=DP?pendingFiles().filter(x=>!x.table).length:0;
+    if(n>0){ if(!b){b=document.createElement('span');b.className='badge';nav.appendChild(b);} b.textContent=n; }
+    else if(b){ b.remove(); }
+  }catch(e){}
+}
+
+const _ws23=window.renderWS;
+window.renderWS=function(){
+  if(DB.ui.view==='sync'&&DP){ try{ renderSourceLive(); fixSourceBadge(); return; }catch(e){ console.error('[sync]',e); } }
+  const r=_ws23&&_ws23.apply(this,arguments);
+  try{fixSourceBadge();}catch(e){}
+  return r;
+};
+
+/* 页面加载后把已关联但没进池的表补进来（比如清过缓存） */
+console.log('Stage23 数据关联 ready');
+}catch(e){ console.error('Stage23 失败:', e); } })();
+

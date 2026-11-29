@@ -1,0 +1,20 @@
+# 依赖与构建产物
+node_modules/
+desktop/release/
+desktop/**/*.log
+
+# 安装包与二进制
+*.exe
+*.dll
+*.asar
+*.nsis
+
+# 临时与备份
+*.bak*
+*.tmp
+*.log
+/tmp/
+
+# 系统文件
+Thumbs.db
+.DS_Store
