@@ -49,6 +49,27 @@ const uiPath = () => path.join(uiDir(), 'index.html')
 const uiBuiltin = () => path.join(__dirname, 'index.html')
 const uiActive = () => (fs.existsSync(uiPath()) ? uiPath() : uiBuiltin())
 
+// 外部界面文件是否完整：体积够大、结尾有 </html>、含应用骨架标记
+function uiValid(p) {
+  try {
+    const st = fs.statSync(p)
+    if (st.size < 900 * 1024) return { ok: false, why: '文件不完整（体积 ' + Math.round(st.size / 1024) + 'KB）' }
+    const tail = fs.readFileSync(p, 'utf8').slice(-600)
+    if (!tail.includes('</html>')) return { ok: false, why: '文件不完整（结尾缺失）' }
+    const head = fs.readFileSync(p, 'utf8').slice(0, 4000)
+    if (!head.includes('<html') && !head.includes('<script')) return { ok: false, why: '不是工作台界面文件' }
+    return { ok: true }
+  } catch (e) { return { ok: false, why: e.message } }
+}
+
+// 判定外部界面坏了就退回内置，并把坏文件改名留证
+function dropBadUi(reason) {
+  try {
+    appendLog(JSON.stringify({ t: new Date().toISOString(), kind: 'ui-fallback', msg: reason }))
+    if (fs.existsSync(uiPath())) fs.renameSync(uiPath(), uiPath() + '.bad')
+  } catch (_) {}
+}
+
 // ---------- 错误日志 ----------
 const logPath = () => {
   const d = path.join(app.getPath('userData'), 'logs')
@@ -265,8 +286,8 @@ app.whenReady().then(() => {
     if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true }
     const src = r.filePaths[0]
     try {
-      const size = fs.statSync(src).size
-      if (size < 200 * 1024) return { ok: false, error: '这个文件不像工作台界面（体积太小）' }
+      const chk = uiValid(src)
+      if (!chk.ok) return { ok: false, error: '界面文件有问题：' + chk.why + '，请重新下载后再导入' }
       fs.copyFileSync(src, uiPath())
       return { ok: true, path: uiPath() }
     } catch (e) { return { ok: false, error: e.message } }
@@ -277,7 +298,7 @@ app.whenReady().then(() => {
     return { ok: true }
   })
 
-  ipcMain.handle('reload-ui', () => { win.reload(); return true })
+  ipcMain.handle('reload-ui', () => { win.loadFile(fs.existsSync(uiPath()) ? uiPath() : uiBuiltin()); return true })
 
   // 错误日志
   ipcMain.on('log-append', (e, line) => { if (line) appendLog(String(line).slice(0, 4000)) })
@@ -291,7 +312,10 @@ app.whenReady().then(() => {
     } catch (_) { return '' }
   })
 
-  createWindow()
+  process.on('uncaughtException', (err) => { try { appendLog(JSON.stringify({ t: new Date().toISOString(), kind: 'main-error', msg: err.message, stack: err.stack })) } catch (_) {} })
+process.on('unhandledRejection', (err) => { try { appendLog(JSON.stringify({ t: new Date().toISOString(), kind: 'main-reject', msg: String(err) })) } catch (_) {} })
+
+createWindow()
 })
 
 function createWindow() {
@@ -312,6 +336,30 @@ function createWindow() {
   })
 
   win.once('ready-to-show', () => win.show())
+
+  // 白屏兜底：外部界面加载或渲染失败，自动退回内置界面
+  let healed = false
+  const heal = (reason) => {
+    if (healed) return
+    if (!fs.existsSync(uiPath())) return
+    healed = true
+    dropBadUi(reason)
+    try { win.loadFile(uiActive()) } catch (_) {}
+  }
+  win.webContents.on('did-fail-load', (e, code, desc) => { heal('did-fail-load ' + code + ' ' + desc) })
+  win.webContents.on('render-process-gone', (e, d) => { heal('render-process-gone ' + (d && d.reason)) })
+  win.webContents.on('did-finish-load', async () => {
+    if (!fs.existsSync(uiPath())) return
+    try {
+      const t = await win.webContents.executeJavaScript('(document.body && document.body.innerText || "").length', true)
+      if (t < 120) heal('渲染内容为空（' + t + ' 字符），判定为白屏')
+    } catch (_) { heal('渲染检查失败') }
+  })
+  // 外部界面文件不合格则忽略，直接用内置
+  if (fs.existsSync(uiPath())) {
+    const chk = uiValid(uiPath())
+    if (!chk.ok) dropBadUi('启动校验未通过：' + chk.why)
+  }
   win.loadFile(uiActive())
 
   // 关闭前把未落盘数据写完
@@ -324,7 +372,7 @@ function createWindow() {
       submenu: [
         { label: '刷新界面（改完直接生效）', accelerator: 'CmdOrCtrl+R', click: () => win.reload() },
         { label: '导入新版界面（免安装）', click: () => win.webContents.send('menu-import-ui') },
-        { label: '恢复内置界面', click: () => { try { fs.unlinkSync(uiPath()) } catch (_) {} win.reload() } },
+        { label: '恢复内置界面', click: () => { try { fs.unlinkSync(uiPath()) } catch (_) {} win.loadFile(uiBuiltin()) } },
         { type: 'separator' },
         { label: '查看错误日志', click: () => { const f = logPath(); if (!fs.existsSync(f)) fs.writeFileSync(f, ''); shell.openPath(f) } },
         { label: '打开数据目录', click: () => shell.openPath(app.getPath('userData')) },

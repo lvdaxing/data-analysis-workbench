@@ -1,6 +1,6 @@
 {
   "name": "logistics-workbench",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "物流数据工作台（桌面版）",
   "main": "main.js",
   "author": "lvdaxing",

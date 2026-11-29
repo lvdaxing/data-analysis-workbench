@@ -5,7 +5,7 @@ Unicode true
 !define APPNAME "物流数据工作台"
 !define APPEXE "物流数据工作台.exe"
 !define COMPANY "lvdaxing"
-!define VERSION "1.0.4"
+!define VERSION "1.0.5"
 
 Name "${APPNAME}"
 OutFile "release\物流数据工作台_安装包_${VERSION}.exe"
